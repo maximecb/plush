@@ -256,7 +256,7 @@ let sp_next = Array.with_size(MAX_SPANS, NO_SPAN);
 let var sp_top = 0;
 
 let sb_head = Array.with_size(FRAME_HEIGHT, NO_SPAN);
-let sb_full = ByteArray.with_size(FRAME_HEIGHT * 4);
+let sb_full = Array.with_size(FRAME_HEIGHT, 0);
 let var sb_num_full = 0;
 let var screen_done = false;
 
@@ -648,8 +648,10 @@ fun open_runs(y, x0, x1, w) {
 }
 
 fun sbuf_reset() {
-    for (let var y = 0; y < FRAME_HEIGHT; ++y) sb_head[y] = NO_SPAN;
-    sb_full.zero_fill();
+    for (let var y = 0; y < FRAME_HEIGHT; ++y) {
+        sb_head[y] = NO_SPAN;
+        sb_full[y] = 0;
+    }
     sb_num_full = 0;
     sp_top = 0;
     screen_done = false;
@@ -660,7 +662,12 @@ fun sbuf_reset() {
 // Insert [x0, x1) into scanline y and report which parts of it were not already
 // covered, in vis_x0/vis_x1. The covered set becomes the union.
 fun sbuf_insert(y, x0, x1) {
-    if (sb_full.get_u32(y) != 0) return 0;
+    if (sb_full[y] != 0) return 0;
+
+    // The arrays are read through locals, which saves a load of the global
+    // at every step of the walks
+    let xs0 = sp_x0; let xs1 = sp_x1; let nexts = sp_next;
+    let out0 = vis_x0; let out1 = vis_x1;
 
     let var n_vis = 0;
     let var prev = NO_SPAN;
@@ -668,9 +675,9 @@ fun sbuf_insert(y, x0, x1) {
 
     // Skip the intervals entirely left of x0. One ending exactly at x0 touches
     // it, so it joins the run below and the two coalesce.
-    while (cur != NO_SPAN && sp_x1[cur] < x0) {
+    while (cur != NO_SPAN && xs1[cur] < x0) {
         prev = cur;
-        cur = sp_next[cur];
+        cur = nexts[cur];
     }
 
     // Walk the overlapped run: the gaps in it are what is visible, and the
@@ -680,23 +687,23 @@ fun sbuf_insert(y, x0, x1) {
     let var cx = x0;
     let var scan = cur;
     while (scan != NO_SPAN) {
-        let sx0 = sp_x0[scan];
+        let sx0 = xs0[scan];
         if (sx0 > x1) break;
-        let sx1 = sp_x1[scan];
+        let sx1 = xs1[scan];
 
         if (sx0 > cx && n_vis < MAX_VIS) {
-            vis_x0[n_vis] = cx;
-            vis_x1[n_vis] = sx0;
+            out0[n_vis] = cx;
+            out1[n_vis] = sx0;
             n_vis = n_vis + 1;
         }
         if (sx1 > cx) cx = sx1;
         if (sx0 < mx0) mx0 = sx0;
         if (sx1 > mx1) mx1 = sx1;
-        scan = sp_next[scan];
+        scan = nexts[scan];
     }
     if (cx < x1 && n_vis < MAX_VIS) {
-        vis_x0[n_vis] = cx;
-        vis_x1[n_vis] = x1;
+        out0[n_vis] = cx;
+        out1[n_vis] = x1;
         n_vis = n_vis + 1;
     }
 
@@ -709,7 +716,7 @@ fun sbuf_insert(y, x0, x1) {
             // The pool is spent. Retiring the scanline keeps what is already
             // on it, which is the nearest geometry, and stops anything behind
             // that from being let through out of order.
-            sb_full.set_u32(y, 1);
+            sb_full[y] = 1;
             sb_num_full = sb_num_full + 1;
             if (sb_num_full >= render_y1 - render_y0) screen_done = true;
             return 0;
@@ -717,20 +724,20 @@ fun sbuf_insert(y, x0, x1) {
 
         let s = sp_top;
         sp_top = sp_top + 1;
-        sp_x0[s] = mx0;
-        sp_x1[s] = mx1;
-        sp_next[s] = scan;
-        if (prev == NO_SPAN) sb_head[y] = s; else sp_next[prev] = s;
+        xs0[s] = mx0;
+        xs1[s] = mx1;
+        nexts[s] = scan;
+        if (prev == NO_SPAN) sb_head[y] = s; else nexts[prev] = s;
     } else {
         // Widen the first interval of the run over the whole of it and drop the
         // rest, which stay in the pool unused until the frame ends
-        sp_x0[cur] = mx0;
-        sp_x1[cur] = mx1;
-        sp_next[cur] = scan;
+        xs0[cur] = mx0;
+        xs1[cur] = mx1;
+        nexts[cur] = scan;
     }
 
     if (mx0 <= 0 && mx1 >= FRAME_WIDTH) {
-        sb_full.set_u32(y, 1);
+        sb_full[y] = 1;
         sb_num_full = sb_num_full + 1;
         if (sb_num_full >= render_y1 - render_y0) screen_done = true;
     }
@@ -747,7 +754,7 @@ fun sbuf_insert(y, x0, x1) {
 // whatever stands behind still has to be drawn, because the blend is going to
 // need it.
 fun sbuf_visible(y, x0, x1) {
-    if (sb_full.get_u32(y) != 0) return 0;
+    if (sb_full[y] != 0) return 0;
 
     let var n_vis = 0;
     let var cur = sb_head[y];
@@ -786,7 +793,7 @@ fun sbuf_covers_rect(x0, y0, x1, y1) {
     if (ry0 >= ry1) return true;
 
     for (let var y = ry0; y < ry1; ++y) {
-        if (sb_full.get_u32(y) != 0) continue;
+        if (sb_full[y] != 0) continue;
 
         let var cur = sb_head[y];
         while (cur != NO_SPAN && sp_x1[cur] <= x0) cur = sp_next[cur];
@@ -1138,18 +1145,42 @@ fun raster_poly(m) {
     // These stay floats: at x = 0 the value can sit far outside the polygon,
     // which a float carries without losing the precision that matters once a
     // span start brings it back inside.
+    //
+    // u and v come out in fixed point units, FP_ONE to the texel, by scaling
+    // what carries them, and the light functions are scaled to give their
+    // levels straight in fixed point. Every scale is a power of two, so the
+    // results are exactly those of scaling afterwards, without the multiplies
+    // in each sub-span.
     let y_off = scan_y + 0.5 - g_ref_y;
     let x_off = 0.5 - g_ref_x;
-    let var uz_row = g_uz0 + x_off * g_duzdx + y_off * g_duzdy;
-    let var vz_row = g_vz0 + x_off * g_dvzdx + y_off * g_dvzdy;
+    let var uz_row = (g_uz0 + x_off * g_duzdx + y_off * g_duzdy) * FP_ONE;
+    let var vz_row = (g_vz0 + x_off * g_dvzdx + y_off * g_dvzdy) * FP_ONE;
     let var w_row = g_w0 + x_off * g_dwdx + y_off * g_dwdy;
 
-    let duzdx = g_duzdx; let dvzdx = g_dvzdx; let dwdx = g_dwdx;
-    let lu0 = g_lu0; let lv0 = g_lv0;
-    let l_k = g_l_k; let l_u = g_l_u; let l_v = g_l_v; let l_uv = g_l_uv;
-    let lr_k = g_lr_k; let lr_u = g_lr_u; let lr_v = g_lr_v; let lr_uv = g_lr_uv;
-    let lg_k = g_lg_k; let lg_u = g_lg_u; let lg_v = g_lg_v; let lg_uv = g_lg_uv;
-    let lb_k = g_lb_k; let lb_u = g_lb_u; let lb_v = g_lb_v; let lb_uv = g_lb_uv;
+    let duzdx = g_duzdx * FP_ONE; let dvzdx = g_dvzdx * FP_ONE; let dwdx = g_dwdx;
+    let duzdy = g_duzdy * FP_ONE; let dvzdy = g_dvzdy * FP_ONE;
+    let lu0 = g_lu0 * FP_ONE; let lv0 = g_lv0 * FP_ONE;
+    let bias = BIAS_TEXELS * FP_ONE;
+    let grad_max = GRAD_LIMIT * FP_ONE;
+    let grad_min = 0.0 - grad_max;
+
+    // A level is k + u' * cu + cv * (v' + uv' * cu), with cu and cv now in
+    // fixed point units, which the coefficients are divided back out of
+    let ls = L_ONE / FP_ONE;
+    let l_k = g_l_k * L_ONE; let l_u = g_l_u * ls; let l_v = g_l_v * ls; let l_uv = g_l_uv * ls / FP_ONE;
+    let cs = LC_ONE / FP_ONE;
+    let lr_k = g_lr_k * LC_ONE; let lr_u = g_lr_u * cs; let lr_v = g_lr_v * cs; let lr_uv = g_lr_uv * cs / FP_ONE;
+    let lg_k = g_lg_k * LC_ONE; let lg_u = g_lg_u * cs; let lg_v = g_lg_v * cs; let lg_uv = g_lg_uv * cs / FP_ONE;
+    let lb_k = g_lb_k * LC_ONE; let lb_u = g_lb_u * cs; let lb_v = g_lb_v * cs; let lb_uv = g_lb_uv * cs / FP_ONE;
+
+    // 1/z is what makes the affine step inside a sub-span drift, so the
+    // length follows it: the longest run with run * |dwdx| <= PERSP_TOL * w.
+    // The divide is done once here, leaving a multiply per sub-span. A face
+    // square to the eye has no swing at all and runs at full length.
+    let var wscale = 0.0;
+    let adw = dwdx.abs();
+    if (adw > 0.0) wscale = PERSP_TOL / adw;
+    let sub_max_f = SUB_MAX.to_f();
     let rgb = g_rgb;
     let pix = g_pix;
     let umask = g_umask;
@@ -1167,6 +1198,12 @@ fun raster_poly(m) {
     let lc_max = g_l_max >> LC_FROM_L;
     let collecting = g_collecting;
     let keep_depth = g_keep_depth;
+
+    // Globals read once a row or once a span, held where a register holds them
+    let vx0 = vis_x0; let vx1 = vis_x1;
+    let mbh = mb_head;
+    let ry0 = render_y0;
+    let dwdy = g_dwdy;
 
     // Per chain: the corner reached so far, the current x, how far x moves per
     // scanline, and the scanline its current edge runs out on
@@ -1224,12 +1261,12 @@ fun raster_poly(m) {
                 let var xb = xr.floor();
                 if (xb > FRAME_WIDTH) xb = FRAME_WIDTH;
 
-                if (scan_y >= render_y0 && xa < xb) {
+                if (scan_y >= ry0 && xa < xb) {
                     let var n_vis = sbuf_visible(scan_y, xa, xb);
 
                     // The rows of this run carry no interpolants, so 1/z for
                     // the model test comes straight off the gradients
-                    if (n_vis > 0 && mb_head[scan_y] != NO_SPAN) {
+                    if (n_vis > 0 && mbh[scan_y] != NO_SPAN) {
                         let w0 = g_w0 + (0.5 - g_ref_x) * dwdx + (scan_y + 0.5 - g_ref_y) * g_dwdy;
                         n_vis = mesh_clip(scan_y, n_vis, w0, dwdx);
                     }
@@ -1261,16 +1298,16 @@ fun raster_poly(m) {
             // one row at a time preserves the serial renderer's floating
             // point rounding at polygon edges; this branch is per row, never
             // in the pixel hot path.
-            if (scan_y >= render_y0 && xa < xb) {
+            if (scan_y >= ry0 && xa < xb) {
                 let var n_vis = sbuf_insert(scan_y, xa, xb);
-                if (n_vis > 0 && mb_head[scan_y] != NO_SPAN) {
+                if (n_vis > 0 && mbh[scan_y] != NO_SPAN) {
                     n_vis = mesh_clip(scan_y, n_vis, w_row, dwdx);
                 }
                 if (keep_depth) keep_face_depth(scan_y, n_vis, w_row, dwdx);
 
                 for (let var k = 0; k < n_vis; ++k) {
-                    let var x = vis_x0[k];
-                    let piece_end = vis_x1[k];
+                    let var x = vx0[k];
+                    let piece_end = vx1[k];
 
                     // Perspective values at the start of this piece
                     let var uz = uz_row + x * duzdx;
@@ -1286,15 +1323,6 @@ fun raster_poly(m) {
                     let cu = u - lu0;
                     let cv = v - lv0;
 
-                    // 1/z is what makes the affine step inside a sub-span
-                    // drift, so the length follows it: the longest run with
-                    // run * |dwdx| <= PERSP_TOL * w. The divide is hoisted
-                    // here, leaving a multiply per sub-span. A face square to
-                    // the eye has no swing at all and runs at full length.
-                    let var wscale = 0.0;
-                    let adw = dwdx.abs();
-                    if (adw > 0.0) wscale = PERSP_TOL / adw;
-
                     // The light at the near end of the run, clamped: one level,
                     // or three channels on a face lit in colour. Each sub-span
                     // ends where the next one begins, so the far end worked
@@ -1303,17 +1331,17 @@ fun raster_poly(m) {
                     let var lfx = 0;
                     let var lr = 0; let var lg = 0; let var lb = 0;
                     if (rgb) {
-                        lr = ((lr_k + lr_u * cu + cv * (lr_v + lr_uv * cu)) * LC_ONE).floor();
+                        lr = (lr_k + lr_u * cu + cv * (lr_v + lr_uv * cu)).floor();
                         if (lr < lc_min) lr = lc_min;
                         else if (lr > lc_max) lr = lc_max;
-                        lg = ((lg_k + lg_u * cu + cv * (lg_v + lg_uv * cu)) * LC_ONE).floor();
+                        lg = (lg_k + lg_u * cu + cv * (lg_v + lg_uv * cu)).floor();
                         if (lg < lc_min) lg = lc_min;
                         else if (lg > lc_max) lg = lc_max;
-                        lb = ((lb_k + lb_u * cu + cv * (lb_v + lb_uv * cu)) * LC_ONE).floor();
+                        lb = (lb_k + lb_u * cu + cv * (lb_v + lb_uv * cu)).floor();
                         if (lb < lc_min) lb = lc_min;
                         else if (lb > lc_max) lb = lc_max;
                     } else {
-                        lfx = ((l_k + l_u * cu + cv * (l_v + l_uv * cu)) * L_ONE).floor();
+                        lfx = (l_k + l_u * cu + cv * (l_v + l_uv * cu)).floor();
                         if (lfx < l_min) lfx = l_min;
                         else if (lfx > l_max) lfx = l_max;
                     }
@@ -1324,7 +1352,7 @@ fun raster_poly(m) {
                             // Compare as a float so a near-zero dwdx can't
                             // overflow the integer conversion
                             let nf = w * wscale;
-                            if (nf < SUB_MAX.to_f()) {
+                            if (nf < sub_max_f) {
                                 run = nf.floor();
                                 if (run < 1) run = 1;
                             }
@@ -1348,15 +1376,15 @@ fun raster_poly(m) {
                         let inv_len = 1.0 / len;
                         let var du = (u_e - u) * inv_len;
                         let var dv = (v_e - v) * inv_len;
-                        if (du > GRAD_LIMIT) du = GRAD_LIMIT;
-                        else if (du < 0.0 - GRAD_LIMIT) du = 0.0 - GRAD_LIMIT;
-                        if (dv > GRAD_LIMIT) dv = GRAD_LIMIT;
-                        else if (dv < 0.0 - GRAD_LIMIT) dv = 0.0 - GRAD_LIMIT;
+                        if (du > grad_max) du = grad_max;
+                        else if (du < grad_min) du = grad_min;
+                        if (dv > grad_max) dv = grad_max;
+                        else if (dv < grad_min) dv = grad_min;
 
-                        let ufx = ((((u + BIAS_TEXELS) * FP_ONE).floor()) & uwrap) + EXC_FX;
-                        let vfx = ((((v + BIAS_TEXELS) * FP_ONE).floor()) & vwrap) + EXC_FX;
+                        let ufx = ((u + bias).floor() & uwrap) + EXC_FX;
+                        let vfx = ((v + bias).floor() & vwrap) + EXC_FX;
                         let var t = (vfx << 32) + ufx;
-                        let dt = ((dv * FP_ONE).floor() << 32) + (du * FP_ONE).floor();
+                        let dt = (dv.floor() << 32) + du.floor();
 
                         let var i = row + x;
                         let end_i = row + xe;
@@ -1370,13 +1398,13 @@ fun raster_poly(m) {
                         // sliver a pixel or two wide carrying the whole
                         // perspective range, and its step is enormous.
                         if (rgb) {
-                            let var lr_e = ((lr_k + lr_u * cu_e + cv_e * (lr_v + lr_uv * cu_e)) * LC_ONE).floor();
+                            let var lr_e = (lr_k + lr_u * cu_e + cv_e * (lr_v + lr_uv * cu_e)).floor();
                             if (lr_e < lc_min) lr_e = lc_min;
                             else if (lr_e > lc_max) lr_e = lc_max;
-                            let var lg_e = ((lg_k + lg_u * cu_e + cv_e * (lg_v + lg_uv * cu_e)) * LC_ONE).floor();
+                            let var lg_e = (lg_k + lg_u * cu_e + cv_e * (lg_v + lg_uv * cu_e)).floor();
                             if (lg_e < lc_min) lg_e = lc_min;
                             else if (lg_e > lc_max) lg_e = lc_max;
-                            let var lb_e = ((lb_k + lb_u * cu_e + cv_e * (lb_v + lb_uv * cu_e)) * LC_ONE).floor();
+                            let var lb_e = (lb_k + lb_u * cu_e + cv_e * (lb_v + lb_uv * cu_e)).floor();
                             if (lb_e < lc_min) lb_e = lc_min;
                             else if (lb_e > lc_max) lb_e = lc_max;
 
@@ -1401,8 +1429,7 @@ fun raster_poly(m) {
 
                             lr = lr_e; lg = lg_e; lb = lb_e;
                         } else {
-                            let l_e = l_k + l_u * cu_e + cv_e * (l_v + l_uv * cu_e);
-                            let var lfx_e = (l_e * L_ONE).floor();
+                            let var lfx_e = (l_k + l_u * cu_e + cv_e * (l_v + l_uv * cu_e)).floor();
                             if (lfx_e < l_min) lfx_e = l_min;
                             else if (lfx_e > l_max) lfx_e = l_max;
 
@@ -1446,9 +1473,9 @@ fun raster_poly(m) {
 
             xl = xl + dxl;
             xr = xr + dxr;
-            uz_row = uz_row + g_duzdy;
-            vz_row = vz_row + g_dvzdy;
-            w_row = w_row + g_dwdy;
+            uz_row = uz_row + duzdy;
+            vz_row = vz_row + dvzdy;
+            w_row = w_row + dwdy;
             row = row + FRAME_WIDTH;
             scan_y = scan_y + 1;
         }

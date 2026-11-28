@@ -94,3 +94,7 @@ we can.
 
 The main important metric is total frame time. We ideally want the frame rate
 to always remain above 60fps, and preferably comfortably higher than that.
+
+## Optimization
+
+Do not store texture data in plain arrays as this wastes memory. Keep them in ByteArrays.
