@@ -58,6 +58,10 @@ entities and texture conventions are described in `trenchbroom/README.md` and
   torches at brightness 0.35 and radius 400, every 6.4 m.
 - Wall lights don't reach the middle of a room much wider than 10 m. Light it
   with something on the floor, such as braziers.
+- Lava's surface swells up to 0.3 m above and below where it is built. Run
+  the walls round it at least 0.4 m below its surface, so that no gap opens
+  at its edges. A brush with a lava face covers nothing, so the walls still
+  show under it.
 - Flames burn at 20/s and lava at 40/s, so keep wall torches out of the
   player's reach, 3.5 m up.
 - A door is not in the light bake. Make the space it rises into solid, and
