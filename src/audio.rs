@@ -107,6 +107,9 @@ struct OutputState
 
     // Samples queued for output
     out_queue: Vec<f32>,
+
+    // Number of interleaved channels per frame
+    num_channels: usize,
 }
 
 unsafe impl Send for OutputState {}
@@ -130,8 +133,9 @@ pub fn audio_open_output(actor: &mut Actor, sample_rate: Value, num_channels: Va
         error!("for now, only 44100Hz or 8000Hz sample rates supported");
     }
 
-    if num_channels > 1 {
-        error!("for now, only one output channel supported");
+    // Stereo samples are interleaved: left, right, left, right, ...
+    if num_channels != 1 && num_channels != 2 {
+        error!("only mono or stereo audio output is supported for now");
     }
 
     let desired_spec = AudioSpecDesired {
@@ -161,6 +165,7 @@ pub fn audio_open_output(actor: &mut Actor, sample_rate: Value, num_channels: Va
     *audio_state = Some(OutputState {
         output_dev: device,
         out_queue: Vec::new(),
+        num_channels: num_channels as usize,
     });
 
     // For now just assume device id zero
@@ -192,6 +197,12 @@ pub fn audio_write_samples(_actor: &mut Actor, device_id: Value, samples: Value)
     // The bytearray contains f32 samples
     // We need to iterate and read f32 values
     let num_samples = samples_ba.num_elems::<f32>();
+
+    // A partial frame would swap the channels for the rest of the stream
+    if num_samples % state.num_channels != 0 {
+        error!("number of samples must be a multiple of the number of channels");
+    }
+
     for i in 0..num_samples {
         // The loop runs over the samples the bytearray has room for,
         // so every index is in bounds
