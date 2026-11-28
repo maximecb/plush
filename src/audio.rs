@@ -135,7 +135,7 @@ pub fn audio_open_output(actor: &mut Actor, sample_rate: Value, num_channels: Va
 
     // Stereo samples are interleaved: left, right, left, right, ...
     if num_channels != 1 && num_channels != 2 {
-        error!("only mono (1) or stereo (2) audio output is supported");
+        error!("only mono or stereo audio output is supported for now");
     }
 
     let desired_spec = AudioSpecDesired {
