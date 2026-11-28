@@ -199,12 +199,14 @@ fun update_entities(dt, ex, ey, ez, yaw, pitch) {
     update_gibs(dt, list);
     let parts = update_blood(dt, ex, ey, ez);
     let fwd = pitch.cos();
-    update_auras(ex, ey, ez, yaw.sin() * fwd, pitch.sin(), yaw.cos() * fwd, parts);
+    let fx = yaw.sin() * fwd; let fy = pitch.sin(); let fz = yaw.cos() * fwd;
+    update_auras(ex, ey, ez, fx, fy, fz, parts);
     update_portals(ex, ey, ez, parts);
     let glows = [];
-    update_flames(ex, ey, ez, glows);
+    let groups = [];
+    update_flames(ex, ey, ez, fx, fy, fz, glows, groups);
     set_particles(parts);
-    set_glows(glows);
+    set_glows(glows, groups);
 
     // The view goes red for a moment when the player is hurt
     // Dead, it stays red

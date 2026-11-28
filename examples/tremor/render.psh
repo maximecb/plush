@@ -1832,8 +1832,26 @@ let pl_cz = Array.with_size(MAX_PLACED, 0.0);
 let pl_hx = Array.with_size(MAX_PLACED, 0.0);
 let pl_hy = Array.with_size(MAX_PLACED, 0.0);
 let pl_hz = Array.with_size(MAX_PLACED, 0.0);
+let pl_group = Array.with_size(MAX_PLACED, 0);
 let var pl_num = 0;
 let var place_frame = 0;
+
+// The glows flames are made of this frame, as a flat list of x, y, z, radius
+// across and radius up and down in meters, color and strength, seven numbers
+// for each. Whatever faces and models stand in front of them hides them.
+//
+// They come in groups, one per flame, as a flat list of the middle and half
+// sizes of a box round all of a group's glows, and where its glows start and
+// end in the list, eight numbers for each. A group is only drawn if its box
+// is not hidden when the walk of the tree gets to it.
+let var glows = [];
+let var glow_groups = [];
+
+// For each group, the place_frame it was last seen in, and how many groups
+// are in the view this frame
+let MAX_GLOW_GROUPS = 512;
+let glow_seen = Array.with_size(MAX_GLOW_GROUPS, 0);
+let var glows_in_view = 0;
 
 // How far a box may poke through a plane and still count as on one side of
 // it, for rounding: the part poking through would show over the face there
@@ -2589,6 +2607,12 @@ fun instance_in_band(inst) {
         cx = inst[3] + up * b[3]; cy = inst[4] + up * b[4]; cz = inst[5] + up * b[5];
     }
 
+    return sphere_in_band(cx, cy, cz, r);
+}
+
+// Could any of the sphere of radius r round (cx, cy, cz) show in the view,
+// within this band's rows?
+fun sphere_in_band(cx, cy, cz, r) {
     for (let var i = 0; i < 5; ++i) {
         let nx = fr_nx[i]; let ny = fr_ny[i]; let nz = fr_nz[i];
         let len = (nx * nx + ny * ny + nz * nz).sqrt();
@@ -2745,8 +2769,9 @@ fun pl_link(head, i) {
     return head;
 }
 
-// Place the models of the draw list in the tree. Those that cannot be, such as
-// one held in view, are drawn right away, ahead of everything.
+// Place the models of the draw list in the tree, and the boxes of the flames'
+// glows. Models that cannot be placed, such as one held in view, are drawn
+// right away, ahead of everything.
 fun place_models() {
     place_frame = place_frame + 1;
     pl_num = 0;
@@ -2795,43 +2820,71 @@ fun place_models() {
             pl_hx[i] = r; pl_hy[i] = r; pl_hz[i] = r;
         }
 
-        let cx = pl_cx[i]; let cy = pl_cy[i]; let cz = pl_cz[i];
-        let hx = pl_hx[i]; let hy = pl_hy[i]; let hz = pl_hz[i];
-        let dx = cx - cam_x; let dy = cy - cam_y; let dz = cz - cam_z;
-        pl_dist[i] = dx * dx + dy * dy + dz * dz;
+        place_box(i);
+    }
 
-        pl_owner[i] = nil;
-        let var node = bsp_root;
-        loop {
-            if (node.m_frame != place_frame) {
-                node.m_frame = place_frame;
-                node.m_count = 0;
-                node.m_cross = false;
-                node.m_front = 0 - 1;
-                node.m_back = 0 - 1;
-            }
-            node.m_count = node.m_count + 1;
+    // Then the groups of glows that make up flames, whose boxes are tested
+    // like those of models as the walk gets to them
+    glows_in_view = 0;
+    for (let var g = 0; g + 7 < glow_groups.len && g.idiv(8) < MAX_GLOW_GROUPS; g += 8) {
+        let gg = glow_groups;
+        let cx = gg[g]; let cy = gg[g + 1]; let cz = gg[g + 2];
+        let hx = gg[g + 3]; let hy = gg[g + 4]; let hz = gg[g + 5];
+        if (!sphere_in_band(cx, cy, cz, (hx * hx + hy * hy + hz * hz).sqrt())) continue;
+        glows_in_view = glows_in_view + 1;
+        if (bsp_root == nil || pl_num >= MAX_PLACED) {
+            glow_seen[g.idiv(8)] = place_frame;
+            continue;
+        }
 
-            let dist = node.nx * cx + node.ny * cy + node.nz * cz - node.d;
-            let reach = node.nx.abs() * hx + node.ny.abs() * hy + node.nz.abs() * hz;
-            let var front = dist - reach >= 0.0 - PLACE_SLACK;
-            if (!front && dist + reach > PLACE_SLACK) {
-                // Across the plane: on with the eye's side, waiting for the
-                // first such node to be done
-                front = node.nx * cam_x + node.ny * cam_y + node.nz * cam_z - node.d >= 0.0;
-                if (pl_owner[i] == nil) {
-                    pl_owner[i] = node;
-                    node.m_cross = true;
-                }
-            }
+        let i = pl_num;
+        pl_num = pl_num + 1;
+        pl_inst[i] = nil;
+        pl_group[i] = g.idiv(8);
+        pl_cx[i] = cx; pl_cy[i] = cy; pl_cz[i] = cz;
+        pl_hx[i] = hx; pl_hy[i] = hy; pl_hz[i] = hz;
+        place_box(i);
+    }
+}
 
-            if (front) {
-                if (node.front == nil) { node.m_front = pl_link(node.m_front, i); break; }
-                node = node.front;
-            } else {
-                if (node.back == nil) { node.m_back = pl_link(node.m_back, i); break; }
-                node = node.back;
+// Link placed box i into the tree, at the empty side of a node it is in
+fun place_box(i) {
+    let cx = pl_cx[i]; let cy = pl_cy[i]; let cz = pl_cz[i];
+    let hx = pl_hx[i]; let hy = pl_hy[i]; let hz = pl_hz[i];
+    let dx = cx - cam_x; let dy = cy - cam_y; let dz = cz - cam_z;
+    pl_dist[i] = dx * dx + dy * dy + dz * dz;
+
+    pl_owner[i] = nil;
+    let var node = bsp_root;
+    loop {
+        if (node.m_frame != place_frame) {
+            node.m_frame = place_frame;
+            node.m_count = 0;
+            node.m_cross = false;
+            node.m_front = 0 - 1;
+            node.m_back = 0 - 1;
+        }
+        node.m_count = node.m_count + 1;
+
+        let dist = node.nx * cx + node.ny * cy + node.nz * cz - node.d;
+        let reach = node.nx.abs() * hx + node.ny.abs() * hy + node.nz.abs() * hz;
+        let var front = dist - reach >= 0.0 - PLACE_SLACK;
+        if (!front && dist + reach > PLACE_SLACK) {
+            // Across the plane: on with the eye's side, waiting for the
+            // first such node to be done
+            front = node.nx * cam_x + node.ny * cam_y + node.nz * cam_z - node.d >= 0.0;
+            if (pl_owner[i] == nil) {
+                pl_owner[i] = node;
+                node.m_cross = true;
             }
+        }
+
+        if (front) {
+            if (node.front == nil) { node.m_front = pl_link(node.m_front, i); break; }
+            node = node.front;
+        } else {
+            if (node.back == nil) { node.m_back = pl_link(node.m_back, i); break; }
+            node = node.back;
         }
     }
 }
@@ -2849,6 +2902,12 @@ fun draw_placed(head) {
         // Everything in the face s-buffer is nearer, so covering the box's
         // rectangle there hides it
         if (box_occluded(pl_cx[i], pl_cy[i], pl_cz[i], pl_hx[i], pl_hy[i], pl_hz[i])) continue;
+
+        // A flame's glows are drawn once the frame is done
+        if (pl_inst[i] == nil) {
+            glow_seen[pl_group[i]] = place_frame;
+            continue;
+        }
 
         // With nothing in the way, its triangles can skip the face s-buffer
         g_model_clip = !cache_gaps();
@@ -3020,20 +3079,24 @@ fun set_muzzle_flash(inst, px, py, pz, strength) {
 
 // --- Flames ---
 
-// The glows flames are made of this frame, as a flat list of x, y, z, radius
-// across and radius up and down in meters, color and strength, seven numbers
-// for each. Whatever faces and models stand in front of them hides them.
-let var glows = [];
-
-fun set_glows(list) {
+fun set_glows(list, groups) {
     glows = list;
+    glow_groups = groups;
 }
 
 let FLAME_TABLE = glow_table(0.9);
 
 fun draw_glows() {
+    let groups = glow_groups;
+    for (let var k = 0; k + 7 < groups.len && k.idiv(8) < MAX_GLOW_GROUPS; k += 8) {
+        if (glow_seen[k.idiv(8)] == place_frame) draw_glow_list(groups[k + 6], groups[k + 7]);
+    }
+}
+
+// Draw glows [first, end) of the list, each counted in numbers
+fun draw_glow_list(first, end) {
     let g = glows;
-    for (let var i = 0; i + 6 < g.len; i += 7) {
+    for (let var i = first; i + 6 < end; i += 7) {
         let dx = g[i] - cam_x; let dy = g[i + 1] - cam_y; let dz = g[i + 2] - cam_z;
         let vz = view_dir_z(dx, dy, dz);
         if (vz <= NEAR) continue;
@@ -3154,11 +3217,12 @@ fun render_frame() {
     rect_faces_skipped = 0;
     rect_nodes_skipped = 0;
     sbuf_reset();
-    depth_reset(glows.len > 0);
     update_frustum();
 
-    // Models are met in the tree walk, apart from those drawn up front here
+    // Models are met in the tree walk, apart from those drawn up front here.
+    // Faces only keep their depth if a flame may show.
     place_models();
+    depth_reset(glows_in_view > 0);
     bsp_draw(bsp_root);
 
     // The opaque pass is what decides which pixels are sky, and the blend pass
@@ -3276,6 +3340,7 @@ class RenderBandRequest {
         self.flash_strength = flash_strength;
         self.particles = particles;
         self.glows = glows;
+        self.glow_groups = glow_groups;
         self.tint_color = tint_color;
         self.tint_amount = tint_amount;
     }
@@ -3329,6 +3394,7 @@ fun render_actor_loop() {
         flash_strength = msg.flash_strength;
         particles = msg.particles;
         glows = msg.glows;
+        glow_groups = msg.glow_groups;
         tint_color = msg.tint_color;
         tint_amount = msg.tint_amount;
 

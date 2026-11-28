@@ -621,6 +621,12 @@ let MAX_SPARKS = 8;
 // Past this far away, in meters, flames are not drawn
 let FLAME_RANGE = 80.0;
 
+// How far its glows reach from its base, for its height: out to the sides,
+// below and above. The halo is widest, and the tongues reach highest.
+let FLAME_SIDE = 0.6;
+let FLAME_BELOW = 0.2;
+let FLAME_ABOVE = 1.3;
+
 let FLAME_HALO = 0xFF5A14;
 let FLAME_BED = 0xFFC060;
 let FLAME_YELLOW = 0xFFD870;
@@ -658,6 +664,9 @@ class Flame extends Entity {
         // Each spark as x, y, z, velocity and the life it has left
         self.sparks = [];
         self.spark_wait = 0.0;
+
+        // Whether it was drawn last frame. A flame out of sight stands still.
+        self.shown = true;
         flames.push(self);
     }
 
@@ -672,6 +681,7 @@ class Flame extends Entity {
 
     update(self, w, dt) {
         Entity.update(self, w, dt);
+        if (!self.shown) return;
         for (let var i = 0; i < self.tongues.len; ++i) {
             let t = self.tongues[i];
             t[0] = t[0] + dt * t[3] / self.life;
@@ -704,13 +714,34 @@ class Flame extends Entity {
         }
     }
 
-    // Add its glows, sparks included, to a list for set_glows(), if the eye at
-    // (ex, ey, ez) is near enough to see it. What stands in front of them is
-    // left out as they are drawn.
-    draw(self, ex, ey, ez, glows) {
+    // Add its glows, sparks included, to a list for set_glows(), with a group
+    // for them, if the eye at (ex, ey, ez) looking along (fx, fy, fz) is near
+    // enough and turned to it. What stands in front of them is left out as
+    // they are drawn.
+    draw(self, ex, ey, ez, fx, fy, fz, glows, groups) {
         let h = self.size;
+        self.shown = false;
         let dx = self.x - ex; let dy = self.y + h * 0.5 - ey; let dz = self.z - ez;
         if (dx * dx + dy * dy + dz * dz > FLAME_RANGE * FLAME_RANGE) return;
+
+        // The box round all its glows, sparks and all
+        let var x0 = self.x - h * FLAME_SIDE; let var x1 = self.x + h * FLAME_SIDE;
+        let var y0 = self.y - h * FLAME_BELOW; let var y1 = self.y + h * FLAME_ABOVE;
+        let var z0 = self.z - h * FLAME_SIDE; let var z1 = self.z + h * FLAME_SIDE;
+        for (let var i = 0; i < self.sparks.len; ++i) {
+            let sp = self.sparks[i];
+            x0 = x0.min(sp[0]); x1 = x1.max(sp[0]);
+            y0 = y0.min(sp[1]); y1 = y1.max(sp[1]);
+            z0 = z0.min(sp[2]); z1 = z1.max(sp[2]);
+        }
+        let cx = (x0 + x1) * 0.5; let cy = (y0 + y1) * 0.5; let cz = (z0 + z1) * 0.5;
+        let hx = (x1 - x0) * 0.5 + 0.05; let hy = (y1 - y0) * 0.5 + 0.05; let hz = (z1 - z0) * 0.5 + 0.05;
+
+        // All of it behind the eye
+        let reach = fx.abs() * hx + fy.abs() * hy + fz.abs() * hz;
+        if ((cx - ex) * fx + (cy - ey) * fy + (cz - ez) * fz < 0.0 - reach) return;
+        self.shown = true;
+        let first = glows.len;
 
         let time = self.anim_time + self.seed;
         let vis = 0.85 + 0.1 * (time * 11.3).sin() + 0.05 * (time * 23.7).sin();
@@ -756,12 +787,17 @@ class Flame extends Entity {
             glows.push(s[0]); glows.push(s[1]); glows.push(s[2]);
             glows.push(r); glows.push(r); glows.push(c); glows.push(1.0);
         }
+
+        groups.push(cx); groups.push(cy); groups.push(cz);
+        groups.push(hx); groups.push(hy); groups.push(hz);
+        groups.push(first); groups.push(glows.len);
     }
 }
 
-// Add the glows of every flame near the eye at (ex, ey, ez) to a list
-fun update_flames(ex, ey, ez, glows) {
-    for (let var i = 0; i < flames.len; ++i) flames[i].draw(ex, ey, ez, glows);
+// Add the glows of every flame near the eye at (ex, ey, ez), looking along
+// (fx, fy, fz), to a list, and a group for each flame's to another
+fun update_flames(ex, ey, ez, fx, fy, fz, glows, groups) {
+    for (let var i = 0; i < flames.len; ++i) flames[i].draw(ex, ey, ez, fx, fy, fz, glows, groups);
 }
 
 // Make the entity a point entity of the map asks for, by its classname
