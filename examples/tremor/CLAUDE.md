@@ -82,3 +82,15 @@ entities and texture conventions are described in `trenchbroom/README.md` and
 - Then run that copy with `--bench --frames N --shots dir`, and read the
   PNGs. Delete the copy afterwards.
 - Benchmark with interleaved runs, and take the median.
+
+# Performance
+
+We need to be somehat careful about performance, especially given that Plush
+is an interpreted language. We want to avoid things that add overhead every
+frame when possible. For example, avoid rendering objects that are hidden, and
+avoid updating visual effects that are not visible. Avoid updating the logic or
+collision detection for entities that are idle or not relevant to gameplay if
+we can.
+
+The main important metric is total frame time. We ideally want the frame rate
+to always remain above 60fps, and preferably comfortably higher than that.

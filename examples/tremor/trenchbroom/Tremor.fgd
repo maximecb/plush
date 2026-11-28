@@ -62,6 +62,22 @@
     size(float) : "Height of the flame, in units. Its base is three quarters as wide" : "48"
 ]
 
+@PointClass size(-8 -8 -8, 8 8 8) color(140 180 255) = lightning : "Arc of electricity from the origin to the info_target its target names, jumping to a new jagged path every so often. It gives no light: place a light with it."
+[
+    target(target_destination) : "The info_target at its other end"
+    width(float) : "Width of its hot core, in units. Its glow is six times as wide" : "3"
+    _color(color255) : "Color of its glow. The core is nearly white" : "140 180 255"
+    jitter(float) : "How far it strays from a straight line, as a fraction of its length" : "0.12"
+    interval(float) : "How often it strikes again, in seconds. Its channel wanders between strikes and now and then forms anew" : "0.025"
+    duty(float) : "The share of the time it is on, from 0 to 1. Below 1, it strikes now and then" : "1"
+    branches(integer) : "How many forks it throws off" : 2
+]
+
+@PointClass size(-4 -4 -4, 4 4 4) color(140 180 255) = info_target : "A point for other entities to aim at, by its name"
+[
+    targetname(target_source) : "Name"
+]
+
 @baseclass size(-16 -16 0, 16 16 16) color(0 200 255) = Pickup
 [
     angle(integer) : "Facing, in degrees" : 0

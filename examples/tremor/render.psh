@@ -1840,12 +1840,19 @@ let var place_frame = 0;
 // across and radius up and down in meters, color and strength, seven numbers
 // for each. Whatever faces and models stand in front of them hides them.
 //
-// They come in groups, one per flame, as a flat list of the middle and half
-// sizes of a box round all of a group's glows, and where its glows start and
-// end in the list, eight numbers for each. A group is only drawn if its box
-// is not hidden when the walk of the tree gets to it.
+// The bolts of lightning are a flat list too: for each, how many points it
+// has, the radius of its core and of its glow in meters, the colors of both
+// and its strength, then x, y, z for each point.
+//
+// They come in groups, one per flame or arc, as a flat list of the middle and
+// half sizes of a box round all of a group's glows and bolts, and where its
+// glows and its bolts start and end in their lists, ten numbers for each. A
+// group is only drawn if its box is not hidden when the walk of the tree gets
+// to it.
 let var glows = [];
+let var bolts = [];
 let var glow_groups = [];
+let GROUP_SIZE = 10;
 
 // For each group, the place_frame it was last seen in, and how many groups
 // are in the view this frame
@@ -2826,21 +2833,21 @@ fun place_models() {
     // Then the groups of glows that make up flames, whose boxes are tested
     // like those of models as the walk gets to them
     glows_in_view = 0;
-    for (let var g = 0; g + 7 < glow_groups.len && g.idiv(8) < MAX_GLOW_GROUPS; g += 8) {
+    for (let var g = 0; g + GROUP_SIZE <= glow_groups.len && g.idiv(GROUP_SIZE) < MAX_GLOW_GROUPS; g += GROUP_SIZE) {
         let gg = glow_groups;
         let cx = gg[g]; let cy = gg[g + 1]; let cz = gg[g + 2];
         let hx = gg[g + 3]; let hy = gg[g + 4]; let hz = gg[g + 5];
         if (!sphere_in_band(cx, cy, cz, (hx * hx + hy * hy + hz * hz).sqrt())) continue;
         glows_in_view = glows_in_view + 1;
         if (bsp_root == nil || pl_num >= MAX_PLACED) {
-            glow_seen[g.idiv(8)] = place_frame;
+            glow_seen[g.idiv(GROUP_SIZE)] = place_frame;
             continue;
         }
 
         let i = pl_num;
         pl_num = pl_num + 1;
         pl_inst[i] = nil;
-        pl_group[i] = g.idiv(8);
+        pl_group[i] = g.idiv(GROUP_SIZE);
         pl_cx[i] = cx; pl_cy[i] = cy; pl_cz[i] = cz;
         pl_hx[i] = hx; pl_hy[i] = hy; pl_hz[i] = hz;
         place_box(i);
@@ -3079,17 +3086,274 @@ fun set_muzzle_flash(inst, px, py, pz, strength) {
 
 // --- Flames ---
 
-fun set_glows(list, groups) {
+fun set_glows(list, groups, bolt_list) {
     glows = list;
     glow_groups = groups;
+    bolts = bolt_list;
 }
 
 let FLAME_TABLE = glow_table(0.9);
 
 fun draw_glows() {
     let groups = glow_groups;
-    for (let var k = 0; k + 7 < groups.len && k.idiv(8) < MAX_GLOW_GROUPS; k += 8) {
-        if (glow_seen[k.idiv(8)] == place_frame) draw_glow_list(groups[k + 6], groups[k + 7]);
+    for (let var k = 0; k + GROUP_SIZE <= groups.len && k.idiv(GROUP_SIZE) < MAX_GLOW_GROUPS; k += GROUP_SIZE) {
+        if (glow_seen[k.idiv(GROUP_SIZE)] != place_frame) continue;
+        draw_glow_list(groups[k + 6], groups[k + 7]);
+        draw_bolt_list(groups[k + 8], groups[k + 9]);
+    }
+}
+
+// --- Lightning ---
+
+// How a bolt's glow and its core fade across it, the core staying hot nearly
+// to its edge
+let BOLT_HALO_TABLE = glow_table(1.6);
+let BOLT_CORE_TABLE = glow_table(0.5);
+
+// Bolts thinner than this many pixels are drawn this thick and dimmer
+let BOLT_MIN_CORE = 0.7;
+let BOLT_MIN_HALO = 2.5;
+
+// A glow never spreads wider than this many pixels from the core, however
+// near the bolt is, which keeps near ones from costing much more
+let BOLT_MAX_HALO = 24.0;
+
+// The points of the bolt being drawn on screen, their depth, and the line
+// splitting the turn at each between the pieces either side, as its normal
+let MAX_BOLT_POINTS = 256;
+let bp_x = Array.with_size(MAX_BOLT_POINTS, 0.0);
+let bp_y = Array.with_size(MAX_BOLT_POINTS, 0.0);
+let bp_z = Array.with_size(MAX_BOLT_POINTS, 0.0);
+let bp_mx = Array.with_size(MAX_BOLT_POINTS, 0.0);
+let bp_my = Array.with_size(MAX_BOLT_POINTS, 0.0);
+
+// A turn sharper than this, as the cosine between a piece and the line
+// splitting it, is split square to the piece instead, so that the corner
+// cannot reach far out
+let BOLT_MITER_MIN = 0.3;
+
+// Draw bolts [first, end) of the list, each counted in numbers
+fun draw_bolt_list(first, end) {
+    let b = bolts;
+    let var i = first;
+    while (i < end) {
+        let h = i;
+        let n = b[h];
+        let p = h + 6;
+        i = p + n * 3;
+        if (n < 2 || n > MAX_BOLT_POINTS) continue;
+
+        for (let var j = 0; j < n; ++j) {
+            let a = p + j * 3;
+            let dx = b[a] - cam_x; let dy = b[a + 1] - cam_y; let dz = b[a + 2] - cam_z;
+            bp_x[j] = view_dir_x(dx, dy, dz);
+            bp_y[j] = view_dir_y(dx, dy, dz);
+            bp_z[j] = view_dir_z(dx, dy, dz);
+        }
+
+        // Where the points in front of the eye land on screen
+        for (let var j = 0; j < n; ++j) {
+            let vz = bp_z[j];
+            if (vz <= NEAR) continue;
+            let k = FOCAL / vz;
+            bp_x[j] = CENTER_X + bp_x[j] * k;
+            bp_y[j] = CENTER_Y - bp_y[j] * k;
+        }
+
+        // The line splitting each turn, where both pieces are in front
+        for (let var j = 1; j + 1 < n; ++j) {
+            bp_mx[j] = 0.0; bp_my[j] = 0.0;
+            if (bp_z[j - 1] <= NEAR || bp_z[j] <= NEAR || bp_z[j + 1] <= NEAR) continue;
+            let ux = bp_x[j] - bp_x[j - 1]; let uy = bp_y[j] - bp_y[j - 1];
+            let vx = bp_x[j + 1] - bp_x[j]; let vy = bp_y[j + 1] - bp_y[j];
+            let ul = (ux * ux + uy * uy).sqrt(); let vl = (vx * vx + vy * vy).sqrt();
+            if (ul < 0.001 || vl < 0.001) continue;
+            let mx = ux / ul + vx / vl; let my = uy / ul + vy / vl;
+            let ml = (mx * mx + my * my).sqrt();
+            if (ml < 0.001) continue;
+            let cx = mx / ml; let cy = my / ml;
+            if ((cx * ux + cy * uy) / ul < BOLT_MITER_MIN || (cx * vx + cy * vy) / vl < BOLT_MITER_MIN) continue;
+            bp_mx[j] = cx; bp_my[j] = cy;
+        }
+
+        for (let var j = 0; j + 1 < n; ++j) {
+            draw_bolt_seg(j, n, b[h + 1], b[h + 2], b[h + 3], b[h + 4], b[h + 5]);
+        }
+    }
+}
+
+// The x where a row at height y crosses the line through (px, py) with
+// normal (mx, my), for a line not level with the row
+fun cross_x(px, py, mx, my, y) {
+    return px - my * (y - py) / mx;
+}
+
+// Add the piece of the bolt from point j to j + 1 of the n, with a core of
+// radius core_r and a glow of radius halo_r in meters. Its ends are the lines
+// splitting the turns there, so the pieces of a bolt fit together without
+// overlapping or leaving gaps.
+fun draw_bolt_seg(j, n, core_r, halo_r, color, core, s) {
+    let var ax = bp_x[j]; let var ay = bp_y[j]; let var az = bp_z[j];
+    let var bx = bp_x[j + 1]; let var by = bp_y[j + 1]; let var bz = bp_z[j + 1];
+    if (az <= NEAR && bz <= NEAR) return;
+
+    // The ends' lines, square to the piece unless a turn is split there
+    let var m0x = 0.0; let var m0y = 0.0;
+    let var m1x = 0.0; let var m1y = 0.0;
+    if (j > 0) { m0x = bp_mx[j]; m0y = bp_my[j]; }
+    if (j + 2 < n) { m1x = bp_mx[j + 1]; m1y = bp_my[j + 1]; }
+
+    // Cut off at the near plane, which needs the points in view space again
+    if (az <= NEAR || bz <= NEAR) {
+        let var vax = (ax - CENTER_X) * az / FOCAL; let var vay = (CENTER_Y - ay) * az / FOCAL;
+        let var vbx = (bx - CENTER_X) * bz / FOCAL; let var vby = (CENTER_Y - by) * bz / FOCAL;
+        if (az <= NEAR) {
+            vax = bp_x[j]; vay = bp_y[j];
+            let t = (NEAR - az) / (bz - az);
+            vax = vax + (vbx - vax) * t; vay = vay + (vby - vay) * t; az = NEAR;
+            ax = CENTER_X + vax * FOCAL / az; ay = CENTER_Y - vay * FOCAL / az;
+            m0x = 0.0; m0y = 0.0;
+        } else {
+            vbx = bp_x[j + 1]; vby = bp_y[j + 1];
+            let t = (NEAR - bz) / (az - bz);
+            vbx = vbx + (vax - vbx) * t; vby = vby + (vay - vby) * t; bz = NEAR;
+            bx = CENTER_X + vbx * FOCAL / bz; by = CENTER_Y - vby * FOCAL / bz;
+            m1x = 0.0; m1y = 0.0;
+        }
+    }
+
+    let dx = bx - ax; let dy = by - ay;
+    let l2 = dx * dx + dy * dy;
+    if (l2 < 0.0001) return;
+    let len = l2.sqrt();
+    let ux = dx / len; let uy = dy / len;
+    let nx = 0.0 - uy; let ny = ux;
+    if (m0x == 0.0 && m0y == 0.0) { m0x = ux; m0y = uy; }
+    if (m1x == 0.0 && m1y == 0.0) { m1x = ux; m1y = uy; }
+
+    let k = (FOCAL / az + FOCAL / bz) * 0.5;
+
+    // Thin far away, it keeps a least width and dims instead
+    let var cs = s;
+    let var hs = s;
+    let var cr = core_r * k;
+    let var hr = halo_r * k;
+    if (cr < BOLT_MIN_CORE) { cs = cs * cr / BOLT_MIN_CORE; cr = BOLT_MIN_CORE; }
+    if (hr < BOLT_MIN_HALO) { hs = hs * hr / BOLT_MIN_HALO; hr = BOLT_MIN_HALO; }
+    hr = hr.min(BOLT_MAX_HALO).max(cr);
+
+    // The corners, where the edges of the glow meet the ends' lines
+    let a0 = hr * (nx * m0x + ny * m0y) / (ux * m0x + uy * m0y);
+    let a1 = hr * (nx * m1x + ny * m1y) / (ux * m1x + uy * m1y);
+    let c0y = ay - a0 * uy + hr * ny; let c1y = ay + a0 * uy - hr * ny;
+    let c2y = by - a1 * uy + hr * ny; let c3y = by + a1 * uy - hr * ny;
+    let c0x = ax - a0 * ux + hr * nx; let c1x = ax + a0 * ux - hr * nx;
+    let c2x = bx - a1 * ux + hr * nx; let c3x = bx + a1 * ux - hr * nx;
+    let yt = c0y.min(c1y).min(c2y).min(c3y).floor().max(render_y0);
+    let yb = c0y.max(c1y).max(c2y).max(c3y).ceil().min(render_y1);
+    if (yt >= yb) return;
+    if (c0x.max(c1x).max(c2x).max(c3x) < 0.0 || c0x.min(c1x).min(c2x).min(c3x) >= FRAME_WIDTH.to_f()) return;
+
+    // Hidden by what is in front of its nearest point, glow and all
+    let front = az.min(bz) - halo_r;
+    let w = front > NEAR ? 1.0 / front : 1.0 / NEAR;
+
+    let hrr = hr * hr;
+    let crr = cr * cr;
+    let hr2 = GLOW_STEPS.to_f() / hrr;
+    let cr2 = GLOW_STEPS.to_f() / crr;
+
+    // Where two pixels in a row can share the glow's level: past a pixel
+    // beyond the core
+    let core_pad = (cr + 1.0) * (cr + 1.0);
+
+    // Each channel at full strength, times 256, as whole numbers
+    let hs8 = hs * 256.0; let cs8 = cs * 256.0;
+    let h_r = (((color >> 16) & 0xFF).to_f() * hs8).floor();
+    let h_g = (((color >> 8) & 0xFF).to_f() * hs8).floor();
+    let h_b = ((color & 0xFF).to_f() * hs8).floor();
+    let c_r = (((core >> 16) & 0xFF).to_f() * cs8).floor();
+    let c_g = (((core >> 8) & 0xFF).to_f() * cs8).floor();
+    let c_b = ((core & 0xFF).to_f() * cs8).floor();
+    let fb = frame_buffer;
+    let max_x = FRAME_WIDTH.to_f();
+
+    for (let var y = yt; y < yb; ++y) {
+        let yc = y.to_f() + 0.5;
+        let ry = yc - ay;
+
+        // Pixel centers c of the row within the glow's reach of the line,
+        // past the start's line and short of the end's
+        let var lo = 0.0; let var hi = max_x;
+        if (nx.abs() > 0.0001) {
+            let p = ax - ry * ny / nx;
+            let q = hr / nx.abs();
+            lo = lo.max(p - q); hi = hi.min(p + q);
+        } else if ((ry * ny).abs() >= hr) continue;
+        if (m0x.abs() > 0.0001) {
+            let e = cross_x(ax, ay, m0x, m0y, yc);
+            if (m0x > 0.0) lo = lo.max(e); else hi = hi.min(e);
+        } else if (m0y * (yc - ay) < 0.0) continue;
+        if (m1x.abs() > 0.0001) {
+            let e = cross_x(bx, by, m1x, m1y, yc);
+            if (m1x > 0.0) hi = hi.min(e); else lo = lo.max(e);
+        } else if (m1y * (yc - by) >= 0.0) continue;
+
+        // From the first center at or past lo to the last short of hi
+        let x0 = (lo - 0.5).ceil().max(0);
+        let x1 = (hi - 0.5).ceil().min(FRAME_WIDTH);
+        if (x0 >= x1) continue;
+
+        let row = y * FRAME_WIDTH;
+        let nr = open_runs(y, x0, x1, w);
+        for (let var r = 0; r < nr; ++r) {
+            // Along the row, how far across it a pixel is steps by a fixed
+            // amount
+            let var d = (run_x0[r].to_f() + 0.5 - ax) * nx + ry * ny;
+            let var i = row + run_x0[r];
+            let end = row + run_x1[r];
+            while (i < end) {
+                let d2 = d * d;
+                let pi = i;
+                d = d + nx; i = i + 1;
+
+                let var kh = 0;
+                if (d2 < hrr) kh = BOLT_HALO_TABLE[(d2 * hr2).floor()];
+                let var kc = 0;
+                if (d2 < crr) kc = BOLT_CORE_TABLE[(d2 * cr2).floor()];
+
+                // Clear of the core, the glow is smooth enough for the next
+                // pixel to share its level
+                let var pair = false;
+                if (d2 > core_pad && i < end) {
+                    pair = true;
+                    d = d + nx; i = i + 1;
+                }
+                if ((kh | kc) == 0) continue;
+
+                let ir = ((h_r * kh + c_r * kc) >> 16).min(255);
+                let ig = ((h_g * kh + c_g * kc) >> 16).min(255);
+                let ib = ((h_b * kh + c_b * kc) >> 16).min(255);
+                let add_rb = (ir << 16) | ib;
+                let add_g = ig << 8;
+
+                // Added with the carry saturating each channel, as for glows
+                let c = fb.get_u32(pi);
+                let rb = (c & MASK_RB) + add_rb;
+                let g = (c & MASK_G) + add_g;
+                let orb = rb & 0x01000100;
+                let og = g & 0x10000;
+                fb.set_u32(pi, ((rb | (orb - (orb >> 8))) & MASK_RB) | ((g | (og - (og >> 8))) & MASK_G));
+                if (pair) {
+                    let c2 = fb.get_u32(pi + 1);
+                    let rb2 = (c2 & MASK_RB) + add_rb;
+                    let g2 = (c2 & MASK_G) + add_g;
+                    let orb2 = rb2 & 0x01000100;
+                    let og2 = g2 & 0x10000;
+                    fb.set_u32(pi + 1, ((rb2 | (orb2 - (orb2 >> 8))) & MASK_RB) | ((g2 | (og2 - (og2 >> 8))) & MASK_G));
+                }
+            }
+        }
     }
 }
 
@@ -3341,6 +3605,7 @@ class RenderBandRequest {
         self.particles = particles;
         self.glows = glows;
         self.glow_groups = glow_groups;
+        self.bolts = bolts;
         self.tint_color = tint_color;
         self.tint_amount = tint_amount;
     }
@@ -3395,6 +3660,7 @@ fun render_actor_loop() {
         particles = msg.particles;
         glows = msg.glows;
         glow_groups = msg.glow_groups;
+        bolts = msg.bolts;
         tint_color = msg.tint_color;
         tint_amount = msg.tint_amount;
 

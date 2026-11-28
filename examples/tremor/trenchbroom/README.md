@@ -33,6 +33,9 @@ Tremor maps are in the Valve 220 format that TrenchBroom writes.
   back up. With `start` set to `bottom`, it waits at the bottom at first.
   It sets off a second after the player steps on, and comes to them when they
   wait at the other end. Whatever stands on it rides with it.
+- `lightning` arcs from its origin to the `info_target` whose `targetname`
+  its `target` names. TrenchBroom draws a line between the two. `duty` below
+  1 makes it strike now and then rather than crackle without a break.
 - `info_player_start` stands the player at its origin. Entities stand with
   their base at their origin, and `angle` gives their facing in degrees.
   The `sword` stands point down with its tip at its origin instead, and

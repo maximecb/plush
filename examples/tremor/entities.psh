@@ -8,7 +8,7 @@
 
 from ./physics import move_body, brush_top, brush_hits, is_lava, ray_brushes, contains, GRAVITY, PUSH_RATE;
 from ./models import get_model, add_model, box_model, slab_model, blob_model, models;
-from ./world import load_texture, box_brush, set_box_brush_y, TEX_DIR, TEXELS_PER_METER, UNITS_PER_METER;
+from ./world import load_texture, box_brush, set_box_brush_y, valve_words, parse_num, TEX_DIR, TEXELS_PER_METER, UNITS_PER_METER;
 from ./lighting import light_level_at, occluded, SHADE_MAX;
 
 // --- Player ---
@@ -791,6 +791,7 @@ class Flame extends Entity {
         groups.push(cx); groups.push(cy); groups.push(cz);
         groups.push(hx); groups.push(hy); groups.push(hz);
         groups.push(first); groups.push(glows.len);
+        groups.push(0); groups.push(0);
     }
 }
 
@@ -798,6 +799,297 @@ class Flame extends Entity {
 // (fx, fy, fz), to a list, and a group for each flame's to another
 fun update_flames(ex, ey, ez, fx, fy, fz, glows, groups) {
     for (let var i = 0; i < flames.len; ++i) flames[i].draw(ex, ey, ez, fx, fy, fz, glows, groups);
+}
+
+// --- Lightning ---
+
+// An arc of electricity from its origin to the info_target its target names.
+// Every so often it jumps to a new jagged path, with forks off it, and it can
+// rest for a while between strikes.
+//
+// Its bolts go to the renderer as how many points each has, the radius of
+// its hot core and of its glow in meters, the colors of both and how
+// strongly it shines, then x, y, z for each point.
+let LIGHTNING_COLOR = 0x8CB4FF;
+
+// Past this far away, in meters, lightning is not drawn
+let LIGHTNING_RANGE = 80.0;
+
+// About how far apart the bends of a bolt are, in meters, and how many times
+// its segments are halved, at least and at most
+let BOLT_STEP = 0.4;
+let MIN_BOLT_LEVELS = 4;
+let MAX_BOLT_LEVELS = 6;
+
+// How much wider a bolt's glow is than its core, and how big the glow is
+// where it meets something
+let BOLT_HALO = 6.0;
+let BOLT_CONTACT = 0.3;
+
+// Every arc, for update_lightning() to draw
+let lightnings = [];
+
+// A color key, "r g b" in 0..255 or 0..1, as a packed color
+fun spec_color(spec, key, default) {
+    if (!spec.keys.has(key)) return default;
+    let t = valve_words(spec.keys[key]);
+    if (t.len != 3) return default;
+    let c = [parse_num(t[0]), parse_num(t[1]), parse_num(t[2])];
+    let var scale = 1.0;
+    if (c[0] <= 1.0 && c[1] <= 1.0 && c[2] <= 1.0) scale = 255.0;
+    let var out = 0;
+    for (let var i = 0; i < 3; ++i) out = (out << 8) | (c[i] * scale).floor().clip(0, 255);
+    return out;
+}
+
+// Two unit directions across a line along (dx, dy, dz), from whichever axis
+// it is least along, as px, py, pz, qx, qy, qz
+fun across(dx, dy, dz) {
+    let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.001);
+    let var ux = 0.0; let var uy = 1.0; let var uz = 0.0;
+    if (dy.abs() > dx.abs() && dy.abs() > dz.abs()) { ux = 1.0; uy = 0.0; }
+    let var px = dy * uz - dz * uy; let var py = dz * ux - dx * uz; let var pz = dx * uy - dy * ux;
+    let pl = (px * px + py * py + pz * pz).sqrt();
+    px = px / pl; py = py / pl; pz = pz / pl;
+    return [px, py, pz, (dy * pz - dz * py) / len, (dz * px - dx * pz) / len, (dx * py - dy * px) / len];
+}
+
+// How many times a bolt this long is halved
+fun bolt_levels(len) {
+    let var levels = 0;
+    while (levels < MAX_BOLT_LEVELS && (levels < MIN_BOLT_LEVELS || len / (1 << levels).to_f() > BOLT_STEP)) levels = levels + 1;
+    return levels;
+}
+
+// Halve each segment of a path, as x, y, z for each point, levels times,
+// pushing each middle off sideways along the directions of `ac`, by up to
+// spread and by half as much each time
+fun subdivide(pts, levels, spread, ac) {
+    let var out = pts;
+    let var sp = spread;
+    for (let var l = 0; l < levels; ++l) {
+        let next = [];
+        let n = out.len.idiv(3);
+        for (let var i = 0; i + 1 < n; ++i) {
+            let a = i * 3; let b = a + 3;
+            next.push(out[a]); next.push(out[a + 1]); next.push(out[a + 2]);
+            let s = blood_rand(-1.0, 1.0) * sp; let t = blood_rand(-1.0, 1.0) * sp;
+            next.push((out[a] + out[b]) * 0.5 + ac[0] * s + ac[3] * t);
+            next.push((out[a + 1] + out[b + 1]) * 0.5 + ac[1] * s + ac[4] * t);
+            next.push((out[a + 2] + out[b + 2]) * 0.5 + ac[2] * s + ac[5] * t);
+        }
+        let e = (n - 1) * 3;
+        next.push(out[e]); next.push(out[e + 1]); next.push(out[e + 2]);
+        out = next;
+        sp = sp * 0.5;
+    }
+    return out;
+}
+
+// A jagged path from a to b, as x, y, z for each point
+fun bolt_path(ax, ay, az, bx, by, bz, jitter) {
+    let dx = bx - ax; let dy = by - ay; let dz = bz - az;
+    let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.001);
+    return subdivide([ax, ay, az, bx, by, bz], bolt_levels(len), jitter * len, across(dx, dy, dz));
+}
+
+// How many of the finest halvings are done anew each time an arc jumps,
+// the rest being kept from one jump to the next as its channel
+let BOLT_FINE_LEVELS = 3;
+
+// The chance that a jump finds a whole new channel, and how far the points of
+// the channel wander at each, as a share of how far they first strayed
+let BOLT_REFORM = 0.06;
+let BOLT_WANDER = 0.25;
+
+// How long the strikes of an arc that is on only part of the time last, in
+// seconds, at least and at most
+let BURST_MIN = 0.08;
+let BURST_MAX = 0.35;
+
+class Lightning extends Entity {
+    init(self, spec, end) {
+        Entity.init(self, spec.x, spec.y, spec.z, 0.0);
+        self.radius = 0.0;
+        self.ex = end.x; self.ey = end.y; self.ez = end.z;
+
+        // The core's width, how far it strays from the straight line as a
+        // fraction of its length, how often it jumps, in seconds, the share
+        // of the time it is on and how many forks it throws off
+        self.width = spec.num("width", 3.0) / UNITS_PER_METER;
+        self.color = spec_color(spec, "_color", LIGHTNING_COLOR);
+        self.core = rgb_lerp(self.color, 0xFFFFFF, 0.75);
+        self.jitter = spec.num("jitter", 0.12);
+        self.interval = spec.num("interval", 0.025).max(0.01);
+        self.duty = spec.num("duty", 1.0).clip(0.01, 1.0);
+        self.forks = spec.num("branches", 2.0).floor();
+
+        let dx = self.ex - self.x; let dy = self.ey - self.y; let dz = self.ez - self.z;
+        self.len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.001);
+        self.across = across(dx, dy, dz);
+        self.levels = bolt_levels(self.len);
+        self.coarse_levels = (self.levels - BOLT_FINE_LEVELS).max(0);
+
+        // A box sure to hold any path it takes, and its glow
+        let pad = self.len * (self.jitter * 2.0 + 0.25) + self.width * BOLT_HALO + BOLT_CONTACT;
+        self.cx = (self.x + self.ex) * 0.5; self.cy = (self.y + self.ey) * 0.5; self.cz = (self.z + self.ez) * 0.5;
+        self.hx = dx.abs() * 0.5 + pad; self.hy = dy.abs() * 0.5 + pad; self.hz = dz.abs() * 0.5 + pad;
+
+        // Its channel as it formed and as it has wandered since, and where its
+        // forks branch off along it and reach
+        self.channel0 = [];
+        self.channel = [];
+        self.fork_ends = [];
+        self.bolts = [];
+
+        // Whether it is striking, how long until it next jumps or the strike
+        // ends or begins, and the time between its last two jumps
+        self.lit = self.duty >= 1.0;
+        self.wait = 0.0;
+        self.gap = self.interval;
+        self.burst = 0.0;
+        self.rest = blood_rand(0.0, 1.0) * self.mean_rest();
+
+        // Whether it was drawn last frame. One out of sight stands still.
+        self.shown = true;
+        lightnings.push(self);
+    }
+
+    // How long it rests between strikes on average, for its share of time on
+    mean_rest(self) {
+        return (BURST_MIN + BURST_MAX) * 0.5 * (1.0 - self.duty) / self.duty;
+    }
+
+    update(self, w, dt) {
+        Entity.update(self, w, dt);
+        if (!self.shown) return;
+
+        // On part of the time, it strikes for a moment along one channel,
+        // then rests
+        if (self.duty < 1.0) {
+            if (self.lit) {
+                self.burst = self.burst - dt;
+                if (self.burst <= 0.0) {
+                    self.lit = false;
+                    self.rest = self.mean_rest() * blood_rand(0.3, 1.7);
+                }
+            } else {
+                self.rest = self.rest - dt;
+                if (self.rest > 0.0) return;
+                self.lit = true;
+                self.burst = blood_rand(BURST_MIN, BURST_MAX);
+                self.channel = [];
+                self.wait = 0.0;
+            }
+        }
+        if (!self.lit) return;
+
+        self.wait = self.wait - dt;
+        if (self.wait > 0.0) return;
+        self.gap = self.interval * blood_rand(0.6, 1.4);
+        self.wait = self.gap;
+        self.jump();
+    }
+
+    // A whole new channel, and new forks off it
+    reform(self) {
+        self.channel0 = subdivide([self.x, self.y, self.z, self.ex, self.ey, self.ez], self.coarse_levels, self.jitter * self.len, self.across);
+        self.channel = [];
+        for (let var i = 0; i < self.channel0.len; ++i) self.channel.push(self.channel0[i]);
+        self.fork_ends = [];
+        let dx = self.ex - self.x; let dy = self.ey - self.y; let dz = self.ez - self.z;
+        let s = self.len * 0.12;
+        for (let var f = 0; f < self.forks; ++f) {
+            // From somewhere along it, on in much the same way and off to a side
+            let at = blood_rand(0.1, 0.9);
+            let k = blood_rand(0.1, 0.25);
+            self.fork_ends.push([at, dx * k + blood_rand(-s, s), dy * k + blood_rand(-s, s), dz * k + blood_rand(-s, s)]);
+        }
+    }
+
+    // Strike again: along the channel as it wanders, with new fine bends
+    jump(self) {
+        if (self.channel.len == 0 || blood_rand(0.0, 1.0) < BOLT_REFORM) self.reform();
+        else {
+            // Its points drift, and are drawn back to where it first formed
+            let c = self.channel; let c0 = self.channel0; let ac = self.across;
+            let step = self.jitter * self.len * BOLT_WANDER / (1 << self.coarse_levels).to_f();
+            for (let var i = 3; i + 3 < c.len; i += 3) {
+                let s = blood_rand(-1.0, 1.0) * step; let t = blood_rand(-1.0, 1.0) * step;
+                for (let var a = 0; a < 3; ++a) {
+                    c[i + a] = c[i + a] + ac[a] * s + ac[a + 3] * t + (c0[i + a] - c[i + a]) * 0.15;
+                }
+            }
+        }
+
+        let fine = self.levels - self.coarse_levels;
+        let spread = self.jitter * self.len / (1 << self.coarse_levels).to_f();
+        let main = subdivide(self.channel, fine, spread, self.across);
+        let bolts = [[main, 1.0, 1.0]];
+        let n = main.len.idiv(3);
+        for (let var f = 0; f < self.fork_ends.len; ++f) {
+            let fe = self.fork_ends[f];
+            let j = (fe[0] * (n - 1).to_f()).floor() * 3;
+            bolts.push([bolt_path(main[j], main[j + 1], main[j + 2], main[j] + fe[1], main[j + 1] + fe[2], main[j + 2] + fe[3], self.jitter * 1.5), 0.5, 0.6]);
+        }
+        self.bolts = bolts;
+    }
+
+    // Add its bolts to a list, with glows where it meets things, and a group
+    // for them, if the eye at (ex, ey, ez) looking along (fx, fy, fz) is near
+    // enough and turned to it
+    draw(self, ex, ey, ez, fx, fy, fz, glows, groups, bolts) {
+        self.shown = false;
+        let dx = self.cx - ex; let dy = self.cy - ey; let dz = self.cz - ez;
+        let far = LIGHTNING_RANGE + self.hx.max(self.hy).max(self.hz);
+        if (dx * dx + dy * dy + dz * dz > far * far) return;
+        let reach = fx.abs() * self.hx + fy.abs() * self.hy + fz.abs() * self.hz;
+        if (dx * fx + dy * fy + dz * fz < 0.0 - reach) return;
+        self.shown = true;
+        if (!self.lit) return;
+
+        // Brightest as it strikes, fading until the next
+        let s = 0.6 + 0.4 * (self.wait / self.gap).clip(0.0, 1.0);
+        let first = glows.len;
+        let r = BOLT_CONTACT * (self.width / 0.075).sqrt();
+        glows.push(self.x); glows.push(self.y); glows.push(self.z);
+        glows.push(r); glows.push(r); glows.push(self.color); glows.push(0.7 * s);
+        glows.push(self.ex); glows.push(self.ey); glows.push(self.ez);
+        glows.push(r); glows.push(r); glows.push(self.color); glows.push(0.7 * s);
+
+        let bfirst = bolts.len;
+        for (let var i = 0; i < self.bolts.len; ++i) {
+            let b = self.bolts[i];
+            let pts = b[0];
+            let w = self.width * 0.5 * b[1];
+            bolts.push(pts.len.idiv(3));
+            bolts.push(w); bolts.push(w * BOLT_HALO);
+            bolts.push(self.color); bolts.push(self.core); bolts.push(s * b[2]);
+            for (let var k = 0; k < pts.len; ++k) bolts.push(pts[k]);
+        }
+
+        groups.push(self.cx); groups.push(self.cy); groups.push(self.cz);
+        groups.push(self.hx); groups.push(self.hy); groups.push(self.hz);
+        groups.push(first); groups.push(glows.len);
+        groups.push(bfirst); groups.push(bolts.len);
+    }
+}
+
+// Add the bolts of every arc near the eye at (ex, ey, ez), looking along
+// (fx, fy, fz), to a list, with their glows and groups
+fun update_lightning(ex, ey, ez, fx, fy, fz, glows, groups, bolts) {
+    for (let var i = 0; i < lightnings.len; ++i) lightnings[i].draw(ex, ey, ez, fx, fy, fz, glows, groups, bolts);
+}
+
+// The spec of the entity whose targetname a spec's target names
+fun find_target(w, spec) {
+    let name = spec.keys.has("target") ? spec.keys["target"] : nil;
+    for (let var i = 0; i < w.entity_specs.len; ++i) {
+        let t = w.entity_specs[i];
+        if (name != nil && t.keys.has("targetname") && t.keys["targetname"] == name) return t;
+    }
+    $println(spec.kind + " has no target named " + (name == nil ? "(none)" : name));
+    $exit(1);
 }
 
 // Make the entity a point entity of the map asks for, by its classname
@@ -851,6 +1143,8 @@ fun spawn_placed(w, player, out) {
             let size = spec.num("size", FLAME_SIZE * UNITS_PER_METER) / UNITS_PER_METER;
             out.push(Flame(spec.x, spec.y, spec.z, size));
         }
+        else if (spec.kind == "lightning") out.push(Lightning(spec, find_target(w, spec)));
+        else if (spec.kind == "info_target") continue;
         else {
             let e = spawn_entity(spec);
             // One placed at an angle stays just where the map puts it
@@ -3402,6 +3696,7 @@ fun clear_level() {
     relics.resize(0, nil);
     portals.resize(0, nil);
     flames.resize(0, nil);
+    lightnings.resize(0, nil);
     drops.resize(0, nil);
     gibs.resize(0, nil);
     sound_events.resize(0, nil);
