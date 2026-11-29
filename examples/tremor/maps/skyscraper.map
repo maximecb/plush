@@ -218,29 +218,33 @@
 "_tb_group" "1"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "-1440 -1486 248"
+"mangle" "0 -90 0"
 "radius" "960"
 "brightness" "0.375"
 "_tb_group" "1"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "-480 -1486 248"
+"mangle" "0 -90 0"
 "radius" "960"
 "brightness" "0.375"
 "_tb_group" "1"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "480 -1486 248"
+"mangle" "0 -90 0"
 "radius" "960"
 "brightness" "0.375"
 "_tb_group" "1"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "1440 -1486 248"
+"mangle" "0 -90 0"
 "radius" "960"
 "brightness" "0.375"
 "_tb_group" "1"

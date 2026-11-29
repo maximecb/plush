@@ -3234,15 +3234,17 @@
 }
 
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "-212 -528 128"
+"mangle" "0 0 0"
 "radius" "340"
 "brightness" "1"
 "_tb_group" "15"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "212 -528 128"
+"mangle" "180 0 0"
 "radius" "340"
 "brightness" "1"
 "_tb_group" "15"
@@ -3901,22 +3903,25 @@
 }
 
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "-592 336 120"
+"mangle" "0 0 0"
 "radius" "380"
 "brightness" "1"
 "_tb_group" "19"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "-592 640 120"
+"mangle" "0 0 0"
 "radius" "380"
 "brightness" "1"
 "_tb_group" "19"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "-592 944 120"
+"mangle" "0 0 0"
 "radius" "380"
 "brightness" "1"
 "_tb_group" "19"
@@ -4069,15 +4074,17 @@
 }
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "552 268 350"
+"mangle" "180 0 0"
 "radius" "300"
 "brightness" "1"
 "_tb_group" "21"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "552 420 350"
+"mangle" "180 0 0"
 "radius" "300"
 "brightness" "1"
 "_tb_group" "21"
@@ -4570,15 +4577,17 @@
 "_tb_group" "23"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "-212 1568 128"
+"mangle" "0 0 0"
 "radius" "320"
 "brightness" "0.9"
 "_tb_group" "23"
 }
 {
-"classname" "light"
+"classname" "light_spot"
 "origin" "212 1568 128"
+"mangle" "180 0 0"
 "radius" "320"
 "brightness" "0.9"
 "_tb_group" "23"

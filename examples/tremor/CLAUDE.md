@@ -72,7 +72,20 @@ entities and texture conventions are described in `trenchbroom/README.md` and
 
 - Nothing is lit by hand: every surface takes its light from the `light`
   entities in the bake.
-- Underground levels set no `moonlight`.
+- Light also bounces. Lit surfaces pass on some of their light, tinted by
+  their texture, and lava, `light_*` fixtures and faces with a fixed `light`
+  level glow onto what is around them. It is an approximation: it goes
+  through openings, but falls off quickly to the side of them. It does not
+  pass through walls. There is no flat ambient: a place no lamp reaches,
+  directly or by a bounce, is close to black.
+- Use a `light_spot`, aimed out of the lit face, for a panel set into or
+  mounted flush on a ceiling or wall. A `light` that close to its fixture
+  throws the fixture's shadow on the surface around it. Place the spot 4 to
+  24 units out from the face.
+- A spot does not light the wall it is on. For a wall lamp meant to light its
+  own wall, use a `light` 32 units or more out from it.
+- Underground levels set no `moonlight`. With moonlight, the open sky also
+  gives a faint fill.
 - A `flame` gives no light of its own. Place a `light` near it, warm orange
   such as `255 150 70` for torches.
 - Keep the light level even where areas join, so that walking through a

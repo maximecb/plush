@@ -3,7 +3,7 @@
 
 @SolidClass = worldspawn : "World entity"
 [
-    moonlight(float) : "Brightness of the light from the moon in the sky, 0 for none" : "0"
+    moonlight(float) : "Brightness of the light from the moon in the sky, 0 for none. The sky also gives a faint fill" : "0"
     _sunlight_color(color255) : "Color of the light from the moon" : "255 255 255"
 ]
 
@@ -57,7 +57,17 @@
     _color(color255) : "Color of the light" : "255 255 255"
 ]
 
-@PointClass size(-16 -16 0, 16 16 48) color(255 140 0) = flame : "Flame burning upwards from the origin, as in a brazier or on a torch. It gives no light: place a light with it."
+@PointClass size(-8 -8 -8, 8 8 8) color(255 220 120) = light_spot : "Spotlight with a soft edge, for the light coming off a panel"
+[
+    mangle(string) : "Yaw, pitch and roll it points, in degrees. Pitch -90 is straight down" : "0 -90 0"
+    _inner_cone(float) : "How far from its axis it shines at full strength, in degrees" : "60"
+    _cone(float) : "How far from its axis it has faded to nothing, in degrees" : "90"
+    radius(float) : "How far it reaches, in units" : "400"
+    brightness(float) : "How strong it is" : "1"
+    _color(color255) : "Color of the light" : "255 255 255"
+]
+
+@PointClass size(-16 -16 0, 16 16 48) color(255 140 0) = flame: "Flame burning upwards from the origin, as in a brazier or on a torch. It gives no light: place a light with it."
 [
     size(float) : "Height of the flame, in units. Its base is three quarters as wide" : "48"
 ]

@@ -653,6 +653,11 @@ fun brush_tex_name(planes) {
     return nil;
 }
 
+// The default cones of a spotlight, in degrees from its axis. They cover what
+// a panel would light, and stop short of the surface it is mounted on.
+let SPOT_INNER = 60.0;
+let SPOT_OUTER = 90.0;
+
 // Add what one entity of the file describes to the world
 fun valve_entity(w, li, ent, brushes) {
     if (!ent.has("classname")) valve_error(li, "entity with no classname");
@@ -749,12 +754,38 @@ fun valve_entity(w, li, ent, brushes) {
         return;
     }
 
-    // A lamp is [x, y, z, radius, brightness, red, green, blue]
-    if (cls == "light") {
+    // A lamp is [x, y, z, radius, brightness, red, green, blue], then for a
+    // spotlight the way it points and the cosines of its inner and outer
+    // cones. A lamp that shines all around has an outer cosine below -1.
+    if (cls == "light" || cls == "light_spot") {
         let p = valve_point(li, ent, "origin");
         let c = valve_color(li, ent, "_color");
-        w.lights.push([p[0], p[1], p[2], valve_num(ent, "radius", 400.0) * k,
-            valve_num(ent, "brightness", 1.0), c[0], c[1], c[2]]);
+        let L = [p[0], p[1], p[2], valve_num(ent, "radius", 400.0) * k,
+            valve_num(ent, "brightness", 1.0), c[0], c[1], c[2],
+            0.0, 0.0, 0.0, 0.0 - 2.0, 0.0 - 2.0];
+        if (cls == "light_spot") {
+            let var yaw = 0.0;
+            let var pitch = 0.0 - 90.0;
+            if (ent.has("mangle")) {
+                let m = valve_words(ent["mangle"]);
+                if (m.len != 3) valve_error(li, "bad mangle: " + ent["mangle"]);
+                yaw = parse_num(m[0]);
+                pitch = parse_num(m[1]);
+            }
+            let inner = valve_num(ent, "_inner_cone", SPOT_INNER);
+            let outer = valve_num(ent, "_cone", SPOT_OUTER);
+            if (inner < 0.0 || inner >= outer || outer > 180.0) {
+                valve_error(li, "light_spot needs 0 <= _inner_cone < _cone <= 180");
+            }
+            let d = PI / 180.0;
+            let cp = (pitch * d).cos();
+            L[8] = cp * (yaw * d).cos();
+            L[9] = (pitch * d).sin();
+            L[10] = cp * (yaw * d).sin();
+            L[11] = (inner * d).cos();
+            L[12] = (outer * d).cos();
+        }
+        w.lights.push(L);
         return;
     }
 

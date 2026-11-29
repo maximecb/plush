@@ -31,15 +31,17 @@ let LIGHT_GRID = 1.4;
 let LIGHT_DEPTH = 4;
 
 // How far the interpolated scale may sit from the real one, on the 0..256
-// scale, before the face is worth cutting
+// scale, before the face is worth cutting: for the light of the lamps, and
+// for all of it, the bounce included
 let LIGHT_TOL = 16.0;
+let IND_CUT_TOL = 48.0;
 
 // How far apart a piece's channels may be, on the same scale, and still be
 // drawn with a single level. Half a level moves no pixel by a whole step.
 let GREY_TOL = 0.5;
 
-// The level everything starts from, before any lamp reaches it
-let AMBIENT = 0.13;
+// The level everything starts from, before any lamp or bounce reaches it
+let MIN_LIGHT = 0.04;
 
 // The size of the quads lava is cut into, small enough that the swell the
 // renderer gives their corners reads as a curve
@@ -58,6 +60,21 @@ let var moon_color = [1.0, 1.0, 1.0];
 let var at_r = 0.0;
 let var at_g = 0.0;
 let var at_b = 0.0;
+
+// The channels light_at found from the lamps alone, without the bounce
+let var at_dr = 0.0;
+let var at_dg = 0.0;
+let var at_db = 0.0;
+
+// The light lamps_at and surface_out found last
+let var dir_r = 0.0;
+let var dir_g = 0.0;
+let var dir_b = 0.0;
+
+// The bounce light indirect_at found last
+let var ind_r = 0.0;
+let var ind_g = 0.0;
+let var ind_b = 0.0;
 
 // The lamps that can reach the face being baked: in range of some part of it
 // and in front of it. Its pieces share them.
@@ -521,6 +538,9 @@ fun t_cut(a, b) {
 // The light at every point sampled so far, by position and facing
 let var samples = {};
 
+// Set while lighting a see-through face, which the bounce would make milky
+let var on_glass = false;
+
 // The light at a point of face f, as light_at gives it, sampled once. Pieces
 // meeting at a corner then read the same light there, whichever face they
 // were cut from.
@@ -529,18 +549,22 @@ fun light_of(f, x, y, z) {
     if (samples.has(key)) {
         let c = samples[key];
         at_r = c[0]; at_g = c[1]; at_b = c[2];
+        at_dr = c[4]; at_dg = c[5]; at_db = c[6];
         return c[3];
     }
     if (f != lights_face) { face_lights = lights_for(f); lights_face = f; }
+    on_glass = f.alpha < 1.0;
     let level = light_at(x, y, z, f.nx, f.ny, f.nz, f.mid_x, f.mid_y, f.mid_z);
-    samples[key] = [at_r, at_g, at_b, level];
+    samples[key] = [at_r, at_g, at_b, level, at_dr, at_dg, at_db];
     return level;
 }
 
 // The key light_of files a point of face f under
 fun sample_key(f, x, y, z) {
     if (f.nkey == nil) f.nkey = key_part(f.nx) + "," + key_part(f.ny) + "," + key_part(f.nz);
-    return key_part(x) + "," + key_part(y) + "," + key_part(z) + "," + f.nkey;
+    let key = key_part(x) + "," + key_part(y) + "," + key_part(z) + "," + f.nkey;
+    if (f.alpha < 1.0) return key + ",g";
+    return key;
 }
 
 // The edge each corner on a T-junction takes its light from, by sample key, as
@@ -1166,6 +1190,75 @@ fun shade(r, g, b) {
     return level;
 }
 
+// How much of a lamp's light goes the way of a point, where (dx, dy, dz) leads
+// from the point to the lamp: all of it, but for a spotlight, which fades out
+// smoothly between its inner and its outer cone
+fun in_cone(L, dx, dy, dz, dist) {
+    let outer = L[12];
+    if (outer < 0.0 - 1.0 || dist < 0.000025) return 1.0;
+    let c = 0.0 - (L[8] * dx + L[9] * dy + L[10] * dz) / dist;
+    if (c <= outer) return 0.0;
+    let inner = L[11];
+    if (c >= inner) return 1.0;
+    let t = (c - outer) / (inner - outer);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// The light of the lamps in `list` and of the moon at a point on a surface
+// facing (nx, ny, nz), left in dir_r, dir_g and dir_b
+fun lamps_at(list, cx, cy, cz, nx, ny, nz) {
+    let var lr = 0.0;
+    let var lg = 0.0;
+    let var lb = 0.0;
+    for (let var i = 0; i < list.len; ++i) {
+        let L = list[i];
+        let dx = L[0] - cx;
+        let dy = L[1] - cy;
+        let dz = L[2] - cz;
+        let dist2 = dx * dx + dy * dy + dz * dz;
+        let radius = L[3];
+        if (dist2 >= radius * radius) continue;
+
+        let dist = dist2.sqrt();
+        if (dist < 0.000025) {
+            lr = lr + L[4] * L[5]; lg = lg + L[4] * L[6]; lb = lb + L[4] * L[7];
+            continue;
+        }
+
+        // Facing the light counts for most of it, but a surface edge on to it
+        // keeps a little, which softens the falloff around corners
+        let ndotl = (nx * dx + ny * dy + nz * dz) / dist;
+        if (ndotl <= 0.0) continue;
+
+        let cone = in_cone(L, dx, dy, dz, dist);
+        if (cone <= 0.0) continue;
+
+        // Anything solid in the way takes the lamp out entirely
+        if (occluded(cx, cy, cz, L[0], L[1], L[2])) continue;
+
+        let atten = 1.0 - dist / radius;
+        let p = L[4] * cone * atten * (0.35 + 0.65 * ndotl);
+        lr = lr + p * L[5]; lg = lg + p * L[6]; lb = lb + p * L[7];
+    }
+
+    // The moon is far enough off to be a direction rather than a place, and
+    // does not fade with distance
+    if (moon_light > 0.0) {
+        let ce = MOON_EL.cos();
+        let dx = ce * MOON_AZ.sin();
+        let dy = MOON_EL.sin();
+        let dz = ce * MOON_AZ.cos();
+        let ndotl = nx * dx + ny * dy + nz * dz;
+        if (ndotl > 0.0 && !occluded(cx, cy, cz,
+            cx + dx * MOON_REACH, cy + dy * MOON_REACH, cz + dz * MOON_REACH)) {
+            let p = moon_light * (0.35 + 0.65 * ndotl);
+            lr = lr + p * moon_color[0]; lg = lg + p * moon_color[1]; lb = lb + p * moon_color[2];
+        }
+    }
+
+    dir_r = lr; dir_g = lg; dir_b = lb;
+}
+
 // The light level at one point on a surface facing a given way, with its
 // channels left in `at_r`, `at_g` and `at_b`. `tx, ty, tz` is a point inside
 // the face the point belongs to, and says which way is inward along it.
@@ -1189,54 +1282,27 @@ fun light_at(px, py, pz, nx, ny, nz, tx, ty, tz) {
         step = step * 2.0;
     }
 
-    let var lr = AMBIENT;
-    let var lg = AMBIENT;
-    let var lb = AMBIENT;
-    let lights = face_lights;
-    for (let var i = 0; i < lights.len; ++i) {
-        let L = lights[i];
-        let dx = L[0] - cx;
-        let dy = L[1] - cy;
-        let dz = L[2] - cz;
-        let dist2 = dx * dx + dy * dy + dz * dz;
-        let radius = L[3];
-        if (dist2 >= radius * radius) continue;
+    lamps_at(face_lights, cx, cy, cz, nx, ny, nz);
+    let var lr = MIN_LIGHT + dir_r;
+    let var lg = MIN_LIGHT + dir_g;
+    let var lb = MIN_LIGHT + dir_b;
 
-        let dist = dist2.sqrt();
-        if (dist < 0.000025) {
-            lr = lr + L[4] * L[5]; lg = lg + L[4] * L[6]; lb = lb + L[4] * L[7];
-            continue;
-        }
+    // What the lamps alone give, which the light cuts go by more closely
+    shade(lr, lg, lb);
+    at_dr = at_r; at_dg = at_g; at_db = at_b;
 
-        // Facing the light counts for most of it, but a surface edge on to it
-        // keeps a little, which softens the falloff around corners
-        let ndotl = (nx * dx + ny * dy + nz * dz) / dist;
-        if (ndotl <= 0.0) continue;
+    if (on_glass) return shade(lr, lg, lb);
 
-        // Anything solid in the way takes the lamp out entirely
-        if (occluded(cx, cy, cz, L[0], L[1], L[2])) continue;
+    // Light that came off the surfaces around
+    indirect_at(cx, cy, cz, nx, ny, nz, true);
+    let room = bounce_room(lr, lg, lb);
+    return shade(lr + ind_r * room, lg + ind_g * room, lb + ind_b * room);
+}
 
-        let atten = 1.0 - dist / radius;
-        let p = L[4] * atten * (0.35 + 0.65 * ndotl);
-        lr = lr + p * L[5]; lg = lg + p * L[6]; lb = lb + p * L[7];
-    }
-
-    // The moon is far enough off to be a direction rather than a place, and
-    // does not fade with distance
-    if (moon_light > 0.0) {
-        let ce = MOON_EL.cos();
-        let dx = ce * MOON_AZ.sin();
-        let dy = MOON_EL.sin();
-        let dz = ce * MOON_AZ.cos();
-        let ndotl = nx * dx + ny * dy + nz * dz;
-        if (ndotl > 0.0 && !occluded(cx, cy, cz,
-            cx + dx * MOON_REACH, cy + dy * MOON_REACH, cz + dz * MOON_REACH)) {
-            let p = moon_light * (0.35 + 0.65 * ndotl);
-            lr = lr + p * moon_color[0]; lg = lg + p * moon_color[1]; lb = lb + p * moon_color[2];
-        }
-    }
-
-    return shade(lr, lg, lb);
+// How much of the bounce to add to this much light from lamps: less the
+// brighter it is, so that it fills in the dark without washing out the rest
+fun bounce_room(r, g, b) {
+    return (1.0 - r.max(g).max(b)).clip(0.0, 1.0);
 }
 
 // The light level at a point in the open, such as where a model stands, on the
@@ -1245,9 +1311,9 @@ fun light_at(px, py, pz, nx, ny, nz, tx, ty, tz) {
 // would for a surface turned half towards it. This only works once
 // light_world has run.
 fun light_level_at(x, y, z) {
-    let var lr = AMBIENT;
-    let var lg = AMBIENT;
-    let var lb = AMBIENT;
+    let var lr = MIN_LIGHT;
+    let var lg = MIN_LIGHT;
+    let var lb = MIN_LIGHT;
     for (let var i = 0; i < lights.len; ++i) {
         let L = lights[i];
         let dx = L[0] - x;
@@ -1256,10 +1322,13 @@ fun light_level_at(x, y, z) {
         let dist2 = dx * dx + dy * dy + dz * dz;
         let radius = L[3];
         if (dist2 >= radius * radius) continue;
+        let dist = dist2.sqrt();
+        let cone = in_cone(L, dx, dy, dz, dist);
+        if (cone <= 0.0) continue;
         if (occluded(x, y, z, L[0], L[1], L[2])) continue;
 
-        let atten = 1.0 - dist2.sqrt() / radius;
-        let p = L[4] * atten * 0.675;
+        let atten = 1.0 - dist / radius;
+        let p = L[4] * cone * atten * 0.675;
         lr = lr + p * L[5]; lg = lg + p * L[6]; lb = lb + p * L[7];
     }
 
@@ -1274,7 +1343,787 @@ fun light_level_at(x, y, z) {
         }
     }
 
-    return shade(lr, lg, lb);
+    indirect_at(x, y, z, 0.0, 0.0, 0.0, false);
+    let room = bounce_room(lr, lg, lb);
+    return shade(lr + ind_r * room, lg + ind_g * room, lb + ind_b * room);
+}
+
+// --- Indirect light ---
+//
+// Light bounced off surfaces, worked out on a grid of cells over the level
+// before any face is baked. Each cell knows what it sees looking along each
+// of the six axes: the next cell over if nothing solid lies between their
+// centres, and so on in a straight line, until a surface is in the way, as
+// bright as the lamps make it times the colour of its texture, or the sky.
+// A surface takes light from the cells around it, from each axis as much as
+// it faces that way, the way the inside of a cube would light it. Surfaces
+// then pass on what they took from the bounce, for light to reflect again.
+//
+// Light only moves between cells along links that a ray test found clear, and
+// a surface only takes light from cells it can see, so none comes through a
+// wall, however thin. The cells reached are those connected to a lamp, an
+// entity or the player's start, which leaves out the solid inside of the
+// level and the void around it.
+
+// The cell size. A level whose box would hold more than IND_MAX_CELLS of them
+// gets bigger cells, which keeps the bake of a very large level in bounds.
+let IND_CELL = 1.25;
+let IND_MAX_CELLS = 2000000;
+
+// How many times light is passed on from surface to surface. One is the
+// light of the lamps reflected once; each more lets what a surface took from
+// the bounce be reflected again.
+let IND_BOUNCES = 2;
+
+// How many times what a cell sees is spread over its neighbours: see blur_looks
+let IND_BLUR = 2;
+
+// How strongly the bounce lights a surface. Taken as it comes, it is faint,
+// since `shade` presses low light down.
+let IND_SCALE = 1.6;
+
+// How coloured the bounce has to be to keep its colour: see indirect_at
+let IND_TINT_LO = 0.3;
+let IND_TINT_HI = 0.5;
+
+// How bright the sky is, as a share of the moonlight
+let SKY_FILL = 0.1;
+
+// What surfaces that glow give off, times their texture's colour: lamps and
+// faces with a fixed light level, at their level, and lava
+let EMIT_FIXED = 0.6;
+let EMIT_FLOW = 0.4;
+
+// Air this far above the top of everything in its column is open sky. It is
+// not solved for, but stands for the sky at the edge of what is.
+let IND_AIR = 4.0;
+
+// The grid, kept after the bake for models to be lit by. It is stored in
+// blocks of 8x8x8 cells, made only where a cell is written, so that the open
+// air and solid ground of a big level cost nothing. Each cell is a u32: after
+// the bake, 0 where no light reached, or else 0x01RRGGBB with IND_FIX per unit
+// of light. During the bake it says what is known of the cell, and blocks
+// left holding no light are let go at the end.
+let IND_FIX = 128.0;
+let var ind_table = nil;
+let var ind_cells = nil;
+let var ind_used = 0;
+let var ind_h = 1.0;
+let var ind_x0 = 0.0; let var ind_y0 = 0.0; let var ind_z0 = 0.0;
+let var ind_nx = 0; let var ind_ny = 0; let var ind_nz = 0;
+let var ind_bnx = 0; let var ind_bny = 0;
+
+// The top of everything in each column of cells, as an f32 per column
+let var ind_top = nil;
+
+// The light of the sky, where there is one
+let var sky_r = 0.0;
+let var sky_g = 0.0;
+let var sky_b = 0.0;
+
+// Where in ind_cells, as a u32 index, cell (ix, iy, iz) is kept, or -1 if its
+// block was never made. With `make`, the block is made if need be.
+fun ind_slot(ix, iy, iz, make) {
+    let b = ((iz >> 3) * ind_bny + (iy >> 3)) * ind_bnx + (ix >> 3);
+    let var s = ind_table.get_u32(b);
+    if (s == 0) {
+        if (!make) return 0 - 1;
+        ind_used = ind_used + 1;
+        s = ind_used;
+        ind_table.set_u32(b, s);
+        if (ind_cells.len < s * 2048) ind_cells.resize((s * 2048 * 2).max(65536));
+    }
+    return ((s - 1) << 9) + (((iz & 7) << 6) | ((iy & 7) << 3) | (ix & 7));
+}
+
+fun ind_get(ix, iy, iz) {
+    let s = ind_slot(ix, iy, iz, false);
+    if (s < 0) return 0;
+    return ind_cells.get_u32(s);
+}
+
+fun ind_set(ix, iy, iz, v) {
+    ind_cells.set_u32(ind_slot(ix, iy, iz, true), v);
+}
+
+// While baking, what each reached cell sees along each axis, by its place in
+// ind_order, six u32 a cell in the order +x, -x, +y, -y, +z, -z
+let var ind_look = nil;
+let var ind_order = nil;
+let var ind_baking = false;
+
+// Light as a u32, 0x01RRGGBB with IND_FIX per unit, never 0
+fun ind_pack(r, g, b) {
+    let pr = (r * IND_FIX).floor().clip(0, 255);
+    let pg = (g * IND_FIX).floor().clip(0, 255);
+    let pb = (b * IND_FIX).floor().clip(0, 255);
+    return 0x01000000 | (pr << 16) | (pg << 8) | pb;
+}
+
+// Light left by cell_light and look_light
+let var cell_r = 0.0;
+let var cell_g = 0.0;
+let var cell_b = 0.0;
+
+// What a reached cell gives a surface facing (nx, ny, nz), left in cell_r,
+// cell_g and cell_b: what it sees along each axis, weighted by
+// ((n.d + 1) / 2)^2, which sums to 2 whichever way the surface faces. It
+// leaves out what is right behind the surface, which is the surface itself.
+// Without a facing, the mean of all six.
+fun look_light(li, nx, ny, nz, facing) {
+    let look = ind_look;
+    let var r = 0.0; let var g = 0.0; let var b = 0.0;
+    for (let var d = 0; d < 6; ++d) {
+        let v = look.get_u32(li * 6 + d);
+        let var w = 1.0 / 6.0;
+        if (facing) {
+            let var nd = nx;
+            if (d >= 4) nd = nz; else if (d >= 2) nd = ny;
+            if ((d & 1) == 1) nd = 0.0 - nd;
+            let q = (nd + 1.0) * 0.5;
+            w = q * q * 0.5;
+            if (w <= 0.0) continue;
+        }
+        r = r + w * ((v >> 16) & 255).to_f();
+        g = g + w * ((v >> 8) & 255).to_f();
+        b = b + w * (v & 255).to_f();
+    }
+    cell_r = r / IND_FIX; cell_g = g / IND_FIX; cell_b = b / IND_FIX;
+}
+
+// The light a cell gives a surface facing (nx, ny, nz), or anything in it
+// without a facing, left in cell_r, cell_g and cell_b: from what the cell
+// sees, or the sky in open air. False if neither.
+fun cell_light(ix, iy, iz, nx, ny, nz, facing) {
+    let v = ind_get(ix, iy, iz);
+    if (ind_baking) {
+        if (v >= 3) {
+            look_light(v - 3, nx, ny, nz, facing);
+            return true;
+        }
+    } else if (v != 0) {
+        cell_r = ((v >> 16) & 255).to_f() / IND_FIX;
+        cell_g = ((v >> 8) & 255).to_f() / IND_FIX;
+        cell_b = (v & 255).to_f() / IND_FIX;
+        return true;
+    }
+    if (v != 0 || !ind_sky(ix, iy, iz)) return false;
+    cell_r = sky_r; cell_g = sky_g; cell_b = sky_b;
+    return true;
+}
+
+// Is the cell open sky?
+fun ind_sky(ix, iy, iz) {
+    let top = ind_top.get_f32(iz * ind_nx + ix);
+    return ind_y0 + (iy.to_f() + 0.5) * ind_h > top + IND_AIR;
+}
+
+// How much of their colour surfaces pass on to what they reflect. All of it
+// turns a white ceiling over a blue carpet blue.
+let BOUNCE_TINT = 0.25;
+
+// How much light a surface with this mean colour reflects. The textures are
+// painted dark, so their colours are lifted, the darkest of them the most.
+fun reflectance(c) {
+    let grey = (c[0] + c[1] + c[2]) / 3.0;
+    let k = 1.0 / grey.max(0.01).sqrt();
+    return [(grey + (c[0] - grey) * BOUNCE_TINT) * k,
+        (grey + (c[1] - grey) * BOUNCE_TINT) * k,
+        (grey + (c[2] - grey) * BOUNCE_TINT) * k];
+}
+
+// The mean colour of each texture, by name, as 0..1 per channel
+let var albedos = {};
+let ALBEDO_STRIDE = 7;
+
+fun tex_albedo(t) {
+    if (albedos.has(t.name)) return albedos[t.name];
+    let pix = t.base;
+    let n = t.width * t.height;
+    let var r = 0; let var g = 0; let var b = 0; let var count = 0;
+    for (let var i = 0; i < n; i = i + ALBEDO_STRIDE) {
+        let c = pix.get_u32(i);
+        r = r + ((c >> 16) & 255);
+        g = g + ((c >> 8) & 255);
+        b = b + (c & 255);
+        count = count + 1;
+    }
+    let k = 1.0 / (count.to_f() * 255.0);
+    let a = [r.to_f() * k, g.to_f() * k, b.to_f() * k];
+    albedos[t.name] = a;
+    return a;
+}
+
+// The lamps that can reach each cell of the brush grid, by index, built for
+// the bake of the indirect grid
+let var light_bins = nil;
+
+fun build_light_bins() {
+    light_bins = Array.with_size(grid_nx * grid_ny * grid_nz, nil);
+    for (let var i = 0; i < lights.len; ++i) {
+        let L = lights[i];
+        let r = L[3];
+        let ix0 = ((L[0] - r - grid_x0) / GRID_CELL).floor().max(0);
+        let iy0 = ((L[1] - r - grid_y0) / GRID_CELL).floor().max(0);
+        let iz0 = ((L[2] - r - grid_z0) / GRID_CELL).floor().max(0);
+        let ix1 = ((L[0] + r - grid_x0) / GRID_CELL).floor().min(grid_nx - 1);
+        let iy1 = ((L[1] + r - grid_y0) / GRID_CELL).floor().min(grid_ny - 1);
+        let iz1 = ((L[2] + r - grid_z0) / GRID_CELL).floor().min(grid_nz - 1);
+        for (let var z = iz0; z <= iz1; ++z) {
+            for (let var y = iy0; y <= iy1; ++y) {
+                for (let var x = ix0; x <= ix1; ++x) {
+                    let c = (z * grid_ny + y) * grid_nx + x;
+                    if (light_bins[c] == nil) light_bins[c] = [];
+                    light_bins[c].push(L);
+                }
+            }
+        }
+    }
+}
+
+// The lamps binned where a point is, or all of them off the grid
+fun near_lights(x, y, z) {
+    if (light_bins == nil) return lights;
+    let ix = ((x - grid_x0) / GRID_CELL).floor();
+    let iy = ((y - grid_y0) / GRID_CELL).floor();
+    let iz = ((z - grid_z0) / GRID_CELL).floor();
+    if (ix < 0 || ix >= grid_nx || iy < 0 || iy >= grid_ny || iz < 0 || iz >= grid_nz) return lights;
+    let near = light_bins[(iz * grid_ny + iy) * grid_nx + ix];
+    if (near == nil) return [];
+    return near;
+}
+
+// The colour of the surface surface_out lit last, or nil if it glows or has
+// no texture, and so reflects nothing more
+let var out_alb = nil;
+
+// The light coming off a surface at a point, left in dir_r, dir_g and dir_b
+fun surface_out(x, y, z, p) {
+    out_alb = nil;
+    if (p.tex == nil) { dir_r = 0.0; dir_g = 0.0; dir_b = 0.0; return; }
+    let a = tex_albedo(p.tex);
+    let var e = 0.0;
+    if (p.flow) {
+        e = EMIT_FLOW;
+    } else if (p.light >= 0) {
+        let t = p.light.to_f() / (NUM_LEVELS - 1).to_f();
+        e = EMIT_FIXED * t * t.sqrt();
+    } else {
+        let lx = x + p.nx * 0.0125; let ly = y + p.ny * 0.0125; let lz = z + p.nz * 0.0125;
+        lamps_at(near_lights(lx, ly, lz), lx, ly, lz, p.nx, p.ny, p.nz);
+        let refl = reflectance(a);
+        dir_r = dir_r * refl[0]; dir_g = dir_g * refl[1]; dir_b = dir_b * refl[2];
+        out_alb = refl;
+        return;
+    }
+    dir_r = e * a[0]; dir_g = e * a[1]; dir_b = e * a[2];
+}
+
+// Does a brush stop the bounce? Everything solid does, lava included, but
+// see-through brushes let it pass.
+fun stops_bounce(b) {
+    return b.alpha >= 1.0;
+}
+
+// Is a point strictly inside a brush that stops the bounce?
+fun ind_solid(x, y, z) {
+    let ix = ((x - grid_x0) / GRID_CELL).floor();
+    let iy = ((y - grid_y0) / GRID_CELL).floor();
+    let iz = ((z - grid_z0) / GRID_CELL).floor();
+    if (ix < 0 || ix >= grid_nx || iy < 0 || iy >= grid_ny || iz < 0 || iz >= grid_nz) return false;
+    let cell = grid_cells[(iz * grid_ny + iy) * grid_nx + ix];
+    if (cell == nil) return false;
+    for (let var k = 0; k < cell.len; ++k) {
+        let b = brushes[cell[k]];
+        if (!stops_bounce(b)) continue;
+        if (x <= b.x0 || x >= b.x1 || y <= b.y0 || y >= b.y1 || z <= b.z0 || z >= b.z1) continue;
+        let planes = b.planes;
+        let var inside = true;
+        for (let var j = 0; j < planes.len; ++j) {
+            let p = planes[j];
+            if (p.nx * x + p.ny * y + p.nz * z - p.d > 0.0 - 0.00125) { inside = false; break; }
+        }
+        if (inside) return true;
+    }
+    return false;
+}
+
+// The first face that the segment from a to b runs into, as how far along it,
+// 0..1, with its plane left in `hit_plane`. -1 if nothing is in the way. The
+// segment is short, so the brushes are taken from the cells its box covers.
+let var hit_plane = nil;
+
+fun first_hit(ax, ay, az, bx, by, bz) {
+    hit_plane = nil;
+    if (grid_count == 0) return 0.0 - 1.0;
+    let dx = bx - ax; let dy = by - ay; let dz = bz - az;
+    let min_t = SHADOW_MIN_DEPTH / (dx * dx + dy * dy + dz * dz).sqrt().max(0.000001);
+    let lx = ax.min(bx); let hx = ax.max(bx);
+    let ly = ay.min(by); let hy = ay.max(by);
+    let lz = az.min(bz); let hz = az.max(bz);
+
+    let ix0 = ((lx - grid_x0) / GRID_CELL).floor().max(0);
+    let iy0 = ((ly - grid_y0) / GRID_CELL).floor().max(0);
+    let iz0 = ((lz - grid_z0) / GRID_CELL).floor().max(0);
+    let ix1 = ((hx - grid_x0) / GRID_CELL).floor().min(grid_nx - 1);
+    let iy1 = ((hy - grid_y0) / GRID_CELL).floor().min(grid_ny - 1);
+    let iz1 = ((hz - grid_z0) / GRID_CELL).floor().min(grid_nz - 1);
+
+    grid_query = grid_query + 1;
+    let q = grid_query;
+    let var best = 2.0;
+
+    for (let var iz = iz0; iz <= iz1; ++iz) {
+        for (let var iy = iy0; iy <= iy1; ++iy) {
+            for (let var ix = ix0; ix <= ix1; ++ix) {
+                let cell = grid_cells[(iz * grid_ny + iy) * grid_nx + ix];
+                if (cell == nil) continue;
+                for (let var k = 0; k < cell.len; ++k) {
+                    let i = cell[k];
+                    if (grid_mark[i] == q) continue;
+                    grid_mark[i] = q;
+                    let b = brushes[i];
+                    if (!stops_bounce(b)) continue;
+                    if (hx < b.x0 || lx > b.x1 || hy < b.y0 || ly > b.y1 || hz < b.z0 || lz > b.z1) continue;
+
+                    let planes = b.planes;
+                    let var t0 = 0.0;
+                    let var t1 = 1.0;
+                    let var enter = nil;
+                    let var miss = false;
+                    for (let var j = 0; j < planes.len; ++j) {
+                        let p = planes[j];
+                        let num = p.nx * ax + p.ny * ay + p.nz * az - p.d;
+                        let den = p.nx * dx + p.ny * dy + p.nz * dz;
+                        if (den > 0.0 - 0.000001 && den < 0.000001) {
+                            if (num > 0.0) { miss = true; break; }
+                            continue;
+                        }
+                        let t = (0.0 - num) / den;
+                        if (den > 0.0) { if (t < t1) t1 = t; }
+                        else if (t > t0) { t0 = t; enter = p; }
+                        if (t0 > t1) { miss = true; break; }
+                    }
+                    if (miss || t1 - t0 <= min_t || t0 >= best) continue;
+                    best = t0;
+                    hit_plane = enter;
+                }
+            }
+        }
+    }
+    if (best > 1.0) return 0.0 - 1.0;
+    return best;
+}
+
+// Is a brush lit at a fixed level, such as a skyline standing well off beyond
+// the walls? The grid leaves those out of its bounds.
+fun backdrop(b) {
+    return b.planes.len > 0 && b.planes[0].light >= 0;
+}
+
+// Build the grid and solve it. Needs the brush grid.
+fun build_indirect(w) {
+    ind_table = nil;
+    ind_cells = nil;
+    ind_top = nil;
+    ind_look = nil;
+    ind_order = nil;
+    ind_baking = false;
+    albedos = {};
+    let start = $time_monotonic();
+    light_bins = nil;
+    if (grid_count > 0) build_light_bins();
+
+    // The box of the level's brushes, but for the backdrop
+    let var any = false;
+    let var x0 = 0.0; let var y0 = 0.0; let var z0 = 0.0;
+    let var x1 = 0.0; let var y1 = 0.0; let var z1 = 0.0;
+    for (let var i = 0; i < brushes.len; ++i) {
+        let b = brushes[i];
+        if (backdrop(b)) continue;
+        if (!any) {
+            x0 = b.x0; y0 = b.y0; z0 = b.z0; x1 = b.x1; y1 = b.y1; z1 = b.z1;
+            any = true;
+        } else {
+            x0 = x0.min(b.x0); y0 = y0.min(b.y0); z0 = z0.min(b.z0);
+            x1 = x1.max(b.x1); y1 = y1.max(b.y1); z1 = z1.max(b.z1);
+        }
+    }
+    if (!any) return;
+
+    let var h = IND_CELL;
+    let vol = (x1 - x0 + 2.0 * h) * (y1 - y0 + 2.0 * h) * (z1 - z0 + 2.0 * h);
+    if (vol / (h * h * h) > IND_MAX_CELLS.to_f()) {
+        h = (vol / IND_MAX_CELLS.to_f()).pow(1.0 / 3.0);
+    }
+    ind_h = h;
+    ind_x0 = x0 - h; ind_y0 = y0 - h; ind_z0 = z0 - h;
+    let nx = ((x1 + h - ind_x0) / h).ceil();
+    let ny = ((y1 + h - ind_y0) / h).ceil();
+    let nz = ((z1 + h - ind_z0) / h).ceil();
+    ind_nx = nx; ind_ny = ny; ind_nz = nz;
+    ind_bnx = (nx + 7) >> 3;
+    ind_bny = (ny + 7) >> 3;
+    let bnz = (nz + 7) >> 3;
+    ind_table = ByteArray.with_size(ind_bnx * ind_bny * bnz * 4);
+    ind_table.zero_fill();
+    ind_cells = ByteArray.with_size(0);
+    ind_used = 0;
+
+    // The top of what stands in each column
+    ind_top = ByteArray.with_size(nx * nz * 4);
+    for (let var i = 0; i < nx * nz; ++i) ind_top.set_f32(i, 0.0 - 1000000.0);
+    for (let var i = 0; i < brushes.len; ++i) {
+        let b = brushes[i];
+        if (backdrop(b)) continue;
+        let ix0 = ((b.x0 - ind_x0) / h).floor().max(0);
+        let ix1 = ((b.x1 - ind_x0) / h).floor().min(nx - 1);
+        let iz0 = ((b.z0 - ind_z0) / h).floor().max(0);
+        let iz1 = ((b.z1 - ind_z0) / h).floor().min(nz - 1);
+        for (let var iz = iz0; iz <= iz1; ++iz) {
+            for (let var ix = ix0; ix <= ix1; ++ix) {
+                let c = iz * nx + ix;
+                if (b.y1 > ind_top.get_f32(c)) ind_top.set_f32(c, b.y1);
+            }
+        }
+    }
+
+    sky_r = 0.0; sky_g = 0.0; sky_b = 0.0;
+    if (moon_light > 0.0) {
+        sky_r = moon_light * SKY_FILL * moon_color[0];
+        sky_g = moon_light * SKY_FILL * moon_color[1];
+        sky_b = moon_light * SKY_FILL * moon_color[2];
+    }
+
+    // While building, a cell is 0 if not looked at, 1 if solid, 2 if open
+    // and 3 plus its place in `order` once reached
+    let order = [];
+    let var nr = 0;
+
+    // Seed from every lamp, entity and the start: the open cells around each
+    // that it can see
+    let seeds = [];
+    for (let var i = 0; i < lights.len; ++i) seeds.push([lights[i][0], lights[i][1], lights[i][2]]);
+    seeds.push([w.spawn_x, w.spawn_y, w.spawn_z]);
+    for (let var i = 0; i < w.entity_specs.len; ++i) {
+        let e = w.entity_specs[i];
+        seeds.push([e.x, e.y + 0.5, e.z]);
+    }
+    for (let var s = 0; s < seeds.len; ++s) {
+        let px = seeds[s][0]; let py = seeds[s][1]; let pz = seeds[s][2];
+        let fx = ((px - ind_x0) / h - 0.5).floor();
+        let fy = ((py - ind_y0) / h - 0.5).floor();
+        let fz = ((pz - ind_z0) / h - 0.5).floor();
+        for (let var k = 0; k < 8; ++k) {
+            let ix = fx + (k & 1); let iy = fy + ((k >> 1) & 1); let iz = fz + ((k >> 2) & 1);
+            if (ix < 0 || ix >= nx || iy < 0 || iy >= ny || iz < 0 || iz >= nz) continue;
+            if (ind_sky(ix, iy, iz)) continue;
+            let cx = ind_x0 + (ix.to_f() + 0.5) * h;
+            let cy = ind_y0 + (iy.to_f() + 0.5) * h;
+            let cz = ind_z0 + (iz.to_f() + 0.5) * h;
+            let var v = ind_get(ix, iy, iz);
+            if (v == 0) {
+                if (ind_solid(cx, cy, cz)) v = 1; else v = 2;
+                ind_set(ix, iy, iz, v);
+            }
+            if (v != 2) continue;
+            if (occluded(px, py, pz, cx, cy, cz)) continue;
+            order.push((iz * ny + iy) * nx + ix);
+            ind_set(ix, iy, iz, nr + 3);
+            nr = nr + 1;
+        }
+    }
+
+    // Walk out from the seeds, finding each cell's neighbours. A link that
+    // is clear holds the neighbour's place. One that is not holds minus one
+    // minus the place of what is there instead, kept in `rec_*`: the light
+    // coming off it, and for a surface that reflects, which cell and way it
+    // was seen from, the light of the lamps on it and its colour. The first
+    // two are the sky, and nothing.
+    let nbr = [];
+    let rec_val = [ind_pack(sky_r, sky_g, sky_b), ind_pack(0.0, 0.0, 0.0)];
+    let rec_cell = [0 - 1, 0 - 1];
+    let rec_dir = [0, 0];
+    let rec_lamp = [nil, nil];
+    let rec_alb = [nil, nil];
+    let var links_tested = 0;
+    let dxs = [1, 0 - 1, 0, 0, 0, 0];
+    let dys = [0, 0, 1, 0 - 1, 0, 0];
+    let dzs = [0, 0, 0, 0, 1, 0 - 1];
+
+    for (let var li = 0; li < nr; ++li) {
+        let c = order[li];
+        let ix = c % nx;
+        let iy = (c.idiv(nx)) % ny;
+        let iz = c.idiv(nx * ny);
+        let cx = ind_x0 + (ix.to_f() + 0.5) * h;
+        let cy = ind_y0 + (iy.to_f() + 0.5) * h;
+        let cz = ind_z0 + (iz.to_f() + 0.5) * h;
+
+        for (let var d = 0; d < 6; ++d) {
+            let jx = ix + dxs[d]; let jy = iy + dys[d]; let jz = iz + dzs[d];
+            if (jx < 0 || jx >= nx || jy < 0 || jy >= ny || jz < 0 || jz >= nz) {
+                nbr.push(0 - 1);
+                continue;
+            }
+            let var v = ind_get(jx, jy, jz);
+
+            // A neighbour already walked from knows whether the link is clear
+            if (v >= 3) {
+                let nl = v - 3;
+                if (nl < li && nbr[nl * 6 + (d ^ 1)] == li) {
+                    nbr.push(nl);
+                    continue;
+                }
+            }
+
+            let ex = cx + dxs[d].to_f() * h;
+            let ey = cy + dys[d].to_f() * h;
+            let ez = cz + dzs[d].to_f() * h;
+            links_tested = links_tested + 1;
+            let t = first_hit(cx, cy, cz, ex, ey, ez);
+            if (t >= 0.0) {
+                if (hit_plane == nil) {
+                    nbr.push(0 - 2);
+                    continue;
+                }
+                surface_out(cx + (ex - cx) * t, cy + (ey - cy) * t, cz + (ez - cz) * t, hit_plane);
+                nbr.push(0 - 1 - rec_val.len);
+                rec_val.push(ind_pack(dir_r, dir_g, dir_b));
+                rec_cell.push(li);
+                rec_dir.push(d);
+                if (out_alb != nil) rec_lamp.push([dir_r, dir_g, dir_b]); else rec_lamp.push(nil);
+                rec_alb.push(out_alb);
+                continue;
+            }
+
+            if (ind_sky(jx, jy, jz)) {
+                nbr.push(0 - 1);
+                continue;
+            }
+
+            if (v == 0) {
+                if (ind_solid(ex, ey, ez)) v = 1; else v = 2;
+                ind_set(jx, jy, jz, v);
+            }
+            if (v == 1) {
+                nbr.push(0 - 2);
+                continue;
+            }
+            if (v == 2) {
+                order.push((jz * ny + jy) * nx + jx);
+                v = nr + 3;
+                ind_set(jx, jy, jz, v);
+                nr = nr + 1;
+            }
+            nbr.push(v - 3);
+        }
+    }
+
+    // What each cell sees along each axis, and then, for every surface that
+    // reflects, the light it took from what it faces, passed on in turn
+    ind_look = ByteArray.with_size(nr * 24);
+    ind_order = order;
+    ind_baking = true;
+    trace_looks(nr, nbr, rec_val);
+    for (let var pass = 0; pass < IND_BLUR; ++pass) blur_looks(nr, nbr);
+    for (let var bounce = 1; bounce < IND_BOUNCES; ++bounce) {
+        for (let var i = 2; i < rec_val.len; ++i) {
+            let a = rec_alb[i];
+            if (a == nil) continue;
+            let d = rec_dir[i];
+            look_light(rec_cell[i], 0.0 - dxs[d].to_f(), 0.0 - dys[d].to_f(), 0.0 - dzs[d].to_f(), true);
+            let lamp = rec_lamp[i];
+            rec_val[i] = ind_pack(lamp[0] + a[0] * cell_r, lamp[1] + a[1] * cell_g, lamp[2] + a[2] * cell_b);
+        }
+        trace_looks(nr, nbr, rec_val);
+        for (let var pass = 0; pass < IND_BLUR; ++pass) blur_looks(nr, nbr);
+    }
+
+    light_bins = nil;
+    $println("indirect: " + nr.to_s() + " cells of " + h.format_decimals(2) + " m, "
+        + links_tested.to_s() + " links, "
+        + (($time_monotonic() - start) * 1000).format_decimals(1) + " ms");
+}
+
+// Fill ind_look: what each cell sees looking along each axis, which is what
+// the next cell over sees that way, until a link is not clear and the light
+// is that of what is in the way. The cells are followed in chains, and each
+// chain takes the light found at its end.
+fun trace_looks(nr, nbr, rec_val) {
+    let look = ind_look;
+    look.zero_fill();
+    let chain = [];
+    for (let var d = 0; d < 6; ++d) {
+        for (let var i = 0; i < nr; ++i) {
+            if (look.get_u32(i * 6 + d) != 0) continue;
+            let var len = 0;
+            let var j = i;
+            let var val = 0;
+            loop {
+                if (len == chain.len) chain.push(j); else chain[len] = j;
+                len = len + 1;
+                let n = nbr[j * 6 + d];
+                if (n < 0) { val = rec_val[0 - 1 - n]; break; }
+                let lv = look.get_u32(n * 6 + d);
+                if (lv != 0) { val = lv; break; }
+                j = n;
+            }
+            for (let var k = 0; k < len; ++k) look.set_u32(chain[k] * 6 + d, val);
+        }
+    }
+}
+
+// Spread what each cell sees along an axis over the cells beside it, across
+// the axis, that it has a clear link to. A single ray along each axis sees
+// one point where a real eye sees a spread, and two cells side by side could
+// see a lit wall and a dark doorway. Spreading it evens that out the way a
+// wider look would.
+fun blur_looks(nr, nbr) {
+    let look = ind_look;
+    let out = ByteArray.with_size(nr * 4);
+    for (let var d = 0; d < 6; ++d) {
+        let axis = d >> 1;
+        for (let var i = 0; i < nr; ++i) {
+            let v = look.get_u32(i * 6 + d);
+            let var r = ((v >> 16) & 255); let var g = ((v >> 8) & 255); let var b = (v & 255);
+            let var n = 1;
+            for (let var p = 0; p < 6; ++p) {
+                if ((p >> 1) == axis) continue;
+                let j = nbr[i * 6 + p];
+                if (j < 0) continue;
+                let u = look.get_u32(j * 6 + d);
+                r = r + ((u >> 16) & 255); g = g + ((u >> 8) & 255); b = b + (u & 255);
+                n = n + 1;
+            }
+            out.set_u32(i, 0x01000000 | (r.idiv(n) << 16) | (g.idiv(n) << 8) | b.idiv(n));
+        }
+        for (let var i = 0; i < nr; ++i) look.set_u32(i * 6 + d, out.get_u32(i));
+    }
+}
+
+// Once every face is baked, keep only what models need: the mean of what each
+// reached cell sees, with the blocks that hold none of it let go
+fun finish_indirect() {
+    if (!ind_baking) return;
+    let order = ind_order;
+    let nx = ind_nx; let ny = ind_ny;
+    let ncells = ind_used * 512;
+    for (let var i = 0; i < ncells; ++i) {
+        if (ind_cells.get_u32(i) < 3) ind_cells.set_u32(i, 0);
+    }
+    for (let var i = 0; i < order.len; ++i) {
+        let c = order[i];
+        look_light(i, 0.0, 0.0, 0.0, false);
+        ind_set(c % nx, (c.idiv(nx)) % ny, c.idiv(nx * ny), ind_pack(cell_r, cell_g, cell_b));
+    }
+    ind_look = nil;
+    ind_order = nil;
+    ind_baking = false;
+
+    let kept = ByteArray.with_size(ind_used * 2048);
+    let var nkept = 0;
+    let nblocks = ind_table.len.idiv(4);
+    for (let var bi = 0; bi < nblocks; ++bi) {
+        let s0 = ind_table.get_u32(bi);
+        if (s0 == 0) continue;
+        let base = (s0 - 1) << 9;
+        let var lit = false;
+        for (let var j = 0; j < 512; ++j) {
+            if (ind_cells.get_u32(base + j) != 0) { lit = true; break; }
+        }
+        if (!lit) { ind_table.set_u32(bi, 0); continue; }
+        kept.memcpy(nkept * 2048, ind_cells, base * 4, 2048);
+        nkept = nkept + 1;
+        ind_table.set_u32(bi, nkept);
+    }
+    kept.resize(nkept * 2048);
+    ind_cells = kept;
+    ind_used = nkept;
+}
+
+// The bounce at a point, left in ind_r, ind_g and ind_b: the cells around it
+// that it can see, weighted by how near they are. On a surface, `facing` is
+// set and (nx, ny, nz) is its normal: cells behind it are left out, and those
+// it faces count for more.
+fun indirect_at(x, y, z, nx, ny, nz, facing) {
+    ind_r = 0.0; ind_g = 0.0; ind_b = 0.0;
+    if (ind_cells == nil) return;
+    let h = ind_h;
+    let fx = (x - ind_x0) / h - 0.5;
+    let fy = (y - ind_y0) / h - 0.5;
+    let fz = (z - ind_z0) / h - 0.5;
+    let bx = fx.floor(); let by = fy.floor(); let bz = fz.floor();
+    let tx = fx - bx.to_f(); let ty = fy - by.to_f(); let tz = fz - bz.to_f();
+
+    let var sr = 0.0; let var sg = 0.0; let var sb = 0.0; let var sw = 0.0;
+    for (let var k = 0; k < 8; ++k) {
+        let ox = k & 1; let oy = (k >> 1) & 1; let oz = (k >> 2) & 1;
+        let ix = bx + ox; let iy = by + oy; let iz = bz + oz;
+        if (ix < 0 || ix >= ind_nx || iy < 0 || iy >= ind_ny || iz < 0 || iz >= ind_nz) continue;
+
+        let var w = 1.0;
+        if (ox == 1) w = w * tx; else w = w * (1.0 - tx);
+        if (oy == 1) w = w * ty; else w = w * (1.0 - ty);
+        if (oz == 1) w = w * tz; else w = w * (1.0 - tz);
+        if (w < 0.000001) continue;
+
+        if (!cell_light(ix, iy, iz, nx, ny, nz, facing)) continue;
+
+        let cx = ind_x0 + (ix.to_f() + 0.5) * h;
+        let cy = ind_y0 + (iy.to_f() + 0.5) * h;
+        let cz = ind_z0 + (iz.to_f() + 0.5) * h;
+        if (facing) {
+            let dx = cx - x; let dy = cy - y; let dz = cz - z;
+            let nd = nx * dx + ny * dy + nz * dz;
+            if (nd < 0.0) continue;
+            let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.000001);
+            w = w * (0.25 + 0.75 * nd / len);
+        }
+        if (occluded(x, y, z, cx, cy, cz)) continue;
+
+        sr = sr + w * cell_r; sg = sg + w * cell_g; sb = sb + w * cell_b;
+        sw = sw + w;
+    }
+
+    // Nothing around it to see, as in a corner whose cells all fall inside
+    // the walls: look a little way out in front instead
+    if (sw <= 0.0 && facing) {
+        for (let var step = 1; step <= 2; ++step) {
+            let px = x + nx * h * step.to_f() * 0.75;
+            let py = y + ny * h * step.to_f() * 0.75;
+            let pz = z + nz * h * step.to_f() * 0.75;
+            let ix = ((px - ind_x0) / h).floor();
+            let iy = ((py - ind_y0) / h).floor();
+            let iz = ((pz - ind_z0) / h).floor();
+            if (ix < 0 || ix >= ind_nx || iy < 0 || iy >= ind_ny || iz < 0 || iz >= ind_nz) continue;
+            if (!cell_light(ix, iy, iz, nx, ny, nz, facing)) continue;
+            if (occluded(x, y, z, ind_x0 + (ix.to_f() + 0.5) * h, ind_y0 + (iy.to_f() + 0.5) * h,
+                ind_z0 + (iz.to_f() + 0.5) * h)) continue;
+            sr = cell_r; sg = cell_g; sb = cell_b;
+            sw = 1.0;
+            break;
+        }
+    }
+    if (sw <= 0.0) return;
+
+    let s = IND_SCALE / sw;
+    let var r = sr * s; let var g = sg * s; let var b = sb * s;
+
+    // A faint tint is let go, fading in between IND_TINT_LO and IND_TINT_HI of
+    // the brightest channel. A grey piece is drawn with one level rather than
+    // three, which is faster, and the bounce off a dull wall would otherwise
+    // colour almost everything a little.
+    let peak = r.max(g).max(b);
+    if (peak > 0.0) {
+        let tint = (peak - r.min(g).min(b)) / peak;
+        let keep = ((tint - IND_TINT_LO) / (IND_TINT_HI - IND_TINT_LO)).clip(0.0, 1.0);
+        let grey = (r + g + b) / 3.0;
+        r = grey + (r - grey) * keep;
+        g = grey + (g - grey) * keep;
+        b = grey + (b - grey) * keep;
+    }
+    ind_r = r; ind_g = g; ind_b = b;
 }
 
 // Solve a small system in place by Gauss-Jordan with partial pivoting. `a` is
@@ -1574,8 +2423,12 @@ fun light_curves(f) {
     let vr = Array.with_size(n, 0.0);
     let vg = Array.with_size(n, 0.0);
     let vb = Array.with_size(n, 0.0);
+    let dr = Array.with_size(n, 0.0);
+    let dg = Array.with_size(n, 0.0);
+    let db = Array.with_size(n, 0.0);
     let var cx = 0.0; let var cy = 0.0; let var cz = 0.0;
     let var mr = 0.0; let var mg = 0.0; let var mb = 0.0;
+    let var nr = 0.0; let var ng = 0.0; let var nb = 0.0;
 
     for (let var i = 0; i < n; ++i) {
         cx = cx + f.v[i * 3]; cy = cy + f.v[i * 3 + 1]; cz = cz + f.v[i * 3 + 2];
@@ -1586,13 +2439,19 @@ fun light_curves(f) {
     for (let var i = 0; i < n; ++i) {
         light_of(f, f.v[i * 3], f.v[i * 3 + 1], f.v[i * 3 + 2]);
         vr[i] = at_r; vg[i] = at_g; vb[i] = at_b;
+        dr[i] = at_dr; dg[i] = at_dg; db[i] = at_db;
         mr = mr + at_r; mg = mg + at_g; mb = mb + at_b;
+        nr = nr + at_dr; ng = ng + at_dg; nb = nb + at_db;
     }
     mr = mr * inv_n; mg = mg * inv_n; mb = mb * inv_n;
+    nr = nr * inv_n; ng = ng * inv_n; nb = nb * inv_n;
 
-    // The middle, where a lamp pool that the corners all miss shows up
+    // The middle, where a lamp pool that the corners all miss shows up. The
+    // lamps are held to LIGHT_TOL. The bounce is soft and spread out, and
+    // cutting for every rise and fall in it made far more pieces than it is
+    // worth, so with it the light is held to the looser IND_CUT_TOL.
     light_of(f, cx, cy, cz);
-    if (off_by(mr, mg, mb) > LIGHT_TOL) return true;
+    if (off_by_lamps(nr, ng, nb) > LIGHT_TOL || off_by(mr, mg, mb) > IND_CUT_TOL) return true;
 
     // And the edge midpoints, where interpolation is the mean of two corners.
     // A pool sitting against one edge misses the centre test but not this one.
@@ -1604,8 +2463,12 @@ fun light_curves(f) {
         let my = (f.v[i * 3 + 1] + f.v[j * 3 + 1]) * 0.5;
         let mz = (f.v[i * 3 + 2] + f.v[j * 3 + 2]) * 0.5;
         light_of(f, mx, my, mz);
-        if (off_by((vr[i] + vr[j]) * 0.5, (vg[i] + vg[j]) * 0.5, (vb[i] + vb[j]) * 0.5)
+        if (off_by_lamps((dr[i] + dr[j]) * 0.5, (dg[i] + dg[j]) * 0.5, (db[i] + db[j]) * 0.5)
             > LIGHT_TOL) {
+            return true;
+        }
+        if (off_by((vr[i] + vr[j]) * 0.5, (vg[i] + vg[j]) * 0.5, (vb[i] + vb[j]) * 0.5)
+            > IND_CUT_TOL) {
             return true;
         }
     }
@@ -1617,6 +2480,11 @@ fun light_curves(f) {
 // green and blue, taking whichever channel is furthest off
 fun off_by(r, g, b) {
     return (at_r - r).abs().max((at_g - g).abs()).max((at_b - b).abs());
+}
+
+// The same for the light of the lamps alone
+fun off_by_lamps(r, g, b) {
+    return (at_dr - r).abs().max((at_dg - g).abs()).max((at_db - b).abs());
 }
 
 // Halve a face across its longer side, gathering the planes the light asks to
@@ -1751,6 +2619,7 @@ fun light_world(w) {
     build_grid(brushes);
     samples = {};
     lights_face = nil;
+    build_indirect(w);
 
     let faces = [];
     for (let var i = 0; i < w.faces.len; ++i) uncovered(w.faces[i], faces);
@@ -1818,6 +2687,7 @@ fun light_world(w) {
         }
     }
 
+    finish_indirect();
     samples = {};
     welds = {};
     weld_keys = [];
