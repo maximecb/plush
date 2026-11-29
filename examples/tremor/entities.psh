@@ -1680,6 +1680,11 @@ class Monster extends Entity {
         self.state_time = 0.0;
     }
 
+    // Leave off idling and go after the player, unless they are in noclip
+    wake(self) {
+        if (self.state == "idle" && !self.player.noclip) self.set_state("chase");
+    }
+
     // Is the player where it looks, and is there a clear line from its eyes to
     // theirs? The cheap tests go first, so the line is only traced for a
     // player it could see.
@@ -1727,7 +1732,7 @@ class Monster extends Entity {
             self.dead_back = (self.model.mid_z - self.model.pose_min_z(self.idle_clip, 0.0)) * self.model_scale;
             return;
         }
-        if (self.state == "idle") self.set_state("chase");
+        self.wake();
     }
 
     // The height of the floor blood from it falls to
@@ -1796,7 +1801,7 @@ class Monster extends Entity {
             self.sight_time = self.sight_time - dt;
             if (self.sight_time <= 0.0) {
                 self.sight_time = SIGHT_INTERVAL;
-                if (dist3 < self.notice_range || self.sees_player()) self.set_state("chase");
+                if (dist3 < self.notice_range || self.sees_player()) self.wake();
             }
         } else if (self.state == "chase") {
             self.play(self.move_clip);
@@ -2313,7 +2318,7 @@ class Spider extends Monster {
 
         if (self.state == "idle") {
             self.play(self.idle_clip);
-            if (self.sees || dist < self.notice_range) self.set_state("chase");
+            if (self.sees || dist < self.notice_range) self.wake();
         } else if (self.state == "chase" || self.state == "attack") {
             if (self.state == "attack") self.set_state("chase");
 
