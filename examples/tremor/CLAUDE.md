@@ -6,11 +6,19 @@ entities and texture conventions are described in `trenchbroom/README.md` and
 
 ## Units and axes
 
-- 40 units to the meter. In the file, +Z is up. The game's axes are
-  x = qx/40, y = qz/40, z = qy/40, and yaw 0 faces the file's +Y.
+- Map files use Quake-style units and axes, with +Z up, so that they work in
+  TrenchBroom. The game works in meters with +Y up, and converts the map when
+  it loads it (`UNITS_PER_METER` in `world.psh`).
+- Everything in a map file is in map units: brush coordinates, and entity keys
+  such as a light's `radius` or a door's `lift`. Only the game code works in
+  meters.
+- 40 units to the meter. The game's axes are x = qx/40, y = qz/40,
+  z = qy/40, and yaw 0 faces the file's +Y.
 - Size rooms in multiples of 1.6 m (64 units).
 - The player is 1.7 m tall (68 units) with a 0.45 m radius, and their eye is
-  at 1.6 m. A step can rise at most 0.7 m. Stairs use 0.4 m risers (16 units).
+  at 1.6 m. A step can rise at most 0.7 m. Stairs use 0.4 m risers (16 units)
+  on 0.8 m treads (32 units), a slope of 1 in 2. Treads as deep as the risers
+  make a stair that looks like a ladder.
 
 ## Textures
 
@@ -48,6 +56,18 @@ entities and texture conventions are described in `trenchbroom/README.md` and
 - Build curved shapes, like vaults and arches, from facets. Set the texture
   offsets so the pattern runs on from one facet to the next without a jump.
 
+## Layout
+
+- Use verticality. Balconies, catwalks over drops, raised platforms and pits make a
+  space more interesting than a flat floor, and give fights more to them.
+- Plan sightlines. Let the player see places before they can reach them:
+  windows and openings onto rooms further on, a lower floor seen from a
+  catwalk, or the way out glimpsed early from across a drop.
+- Give each major room a focal point that draws the eye, such as a lava pit,
+  a lightning arc, braziers, a light bank or a view of the sky.
+- Break up large flat walls with trim, pillars, recessed panels, beams or
+  ducts, and give floors a border in another material.
+
 ## Light and hazards
 
 - Nothing is lit by hand: every surface takes its light from the `light`
@@ -55,8 +75,17 @@ entities and texture conventions are described in `trenchbroom/README.md` and
 - Underground levels set no `moonlight`.
 - A `flame` gives no light of its own. Place a `light` near it, warm orange
   such as `255 150 70` for torches.
-- Keep the light level even between areas that join. In level2, that is wall
-  torches at brightness 0.35 and radius 400, every 6.4 m.
+- Keep the light level even where areas join, so that walking through a
+  doorway doesn't jump from bright to dark. In level2, that is wall torches at
+  brightness 0.35 and radius 400, every 6.4 m.
+- Within an area, don't light everything evenly. Pools of light with dimmer
+  stretches between them, and a brighter focal point, look better than a flat
+  wash. Keep the dim parts readable: dark enough to give shape, not so dark
+  that a monster can't be seen.
+- Give lights some colour. A light next to a coloured fixture takes its
+  colour, such as pink by `light_tube_pink`, so that the glow seems to come
+  from it. One accent colour per area, such as a red warning light or a teal
+  screen, against a neutral main light, goes a long way.
 - Wall lights don't reach the middle of a room much wider than 10 m. Light it
   with something on the floor, such as braziers.
 - Lava's surface swells up to 0.3 m above and below where it is built. Run
