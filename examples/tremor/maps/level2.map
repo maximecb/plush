@@ -777,7 +777,7 @@
 "classname" "light"
 "origin" "-336 -1024 1436"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "4"
 }
@@ -791,7 +791,7 @@
 "classname" "light"
 "origin" "336 -1024 1436"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "4"
 }
@@ -805,7 +805,7 @@
 "classname" "light"
 "origin" "-336 -768 1436"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "4"
 }
@@ -819,7 +819,7 @@
 "classname" "light"
 "origin" "336 -768 1436"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "4"
 }
@@ -833,7 +833,7 @@
 "classname" "light"
 "origin" "-336 -512 1436"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "4"
 }
@@ -847,7 +847,7 @@
 "classname" "light"
 "origin" "336 -512 1436"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "4"
 }
@@ -932,7 +932,7 @@
 "classname" "light"
 "origin" "-160 -896 1384"
 "radius" "400"
-"brightness" "0.25"
+"brightness" "0.1875"
 "_color" "255 150 70"
 "_tb_group" "9"
 }
@@ -946,7 +946,7 @@
 "classname" "light"
 "origin" "160 -896 1384"
 "radius" "400"
-"brightness" "0.25"
+"brightness" "0.1875"
 "_color" "255 150 70"
 "_tb_group" "9"
 }
@@ -960,7 +960,7 @@
 "classname" "light"
 "origin" "-160 -640 1384"
 "radius" "400"
-"brightness" "0.25"
+"brightness" "0.1875"
 "_color" "255 150 70"
 "_tb_group" "9"
 }
@@ -974,7 +974,7 @@
 "classname" "light"
 "origin" "160 -640 1384"
 "radius" "400"
-"brightness" "0.25"
+"brightness" "0.1875"
 "_color" "255 150 70"
 "_tb_group" "9"
 }
@@ -1272,7 +1272,7 @@
 "classname" "light"
 "origin" "-176 -432 1436"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "36"
 }
@@ -1286,7 +1286,7 @@
 "classname" "light"
 "origin" "176 -432 1436"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "36"
 }
@@ -2868,7 +2868,7 @@
 "classname" "light"
 "origin" "-144 128 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2882,7 +2882,7 @@
 "classname" "light"
 "origin" "144 128 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2896,7 +2896,7 @@
 "classname" "light"
 "origin" "-144 384 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2910,7 +2910,7 @@
 "classname" "light"
 "origin" "144 384 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2924,7 +2924,7 @@
 "classname" "light"
 "origin" "144 640 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2938,7 +2938,7 @@
 "classname" "light"
 "origin" "-144 896 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2952,7 +2952,7 @@
 "classname" "light"
 "origin" "144 896 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2966,7 +2966,7 @@
 "classname" "light"
 "origin" "-144 1152 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2980,7 +2980,7 @@
 "classname" "light"
 "origin" "144 1152 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -2994,7 +2994,7 @@
 "classname" "light"
 "origin" "-144 1408 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -3008,7 +3008,7 @@
 "classname" "light"
 "origin" "-144 1664 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -3022,7 +3022,7 @@
 "classname" "light"
 "origin" "144 1664 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -3036,7 +3036,7 @@
 "classname" "light"
 "origin" "-144 1920 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -3050,7 +3050,7 @@
 "classname" "light"
 "origin" "144 1920 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "6"
 }
@@ -3674,7 +3674,7 @@
 "classname" "light"
 "origin" "-128 2000 156"
 "radius" "360"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "8"
 }
@@ -3688,7 +3688,7 @@
 "classname" "light"
 "origin" "128 2000 156"
 "radius" "360"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "8"
 }
@@ -4274,7 +4274,7 @@
 "classname" "light"
 "origin" "-192 2416 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "14"
 }
@@ -4288,7 +4288,7 @@
 "classname" "light"
 "origin" "192 2416 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "14"
 }
@@ -4302,7 +4302,7 @@
 "classname" "light"
 "origin" "-272 2496 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "14"
 }
@@ -4316,7 +4316,7 @@
 "classname" "light"
 "origin" "-272 2880 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "14"
 }
@@ -4330,7 +4330,7 @@
 "classname" "light"
 "origin" "272 2496 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "14"
 }
@@ -4344,7 +4344,7 @@
 "classname" "light"
 "origin" "272 2880 156"
 "radius" "400"
-"brightness" "0.35"
+"brightness" "0.2625"
 "_color" "255 150 70"
 "_tb_group" "14"
 }
@@ -4429,7 +4429,7 @@
 "classname" "light"
 "origin" "-160 2528 104"
 "radius" "400"
-"brightness" "0.2"
+"brightness" "0.15"
 "_color" "255 150 70"
 "_tb_group" "15"
 }
@@ -4443,7 +4443,7 @@
 "classname" "light"
 "origin" "-160 2848 104"
 "radius" "400"
-"brightness" "0.2"
+"brightness" "0.15"
 "_color" "255 150 70"
 "_tb_group" "15"
 }
@@ -4457,7 +4457,7 @@
 "classname" "light"
 "origin" "160 2528 104"
 "radius" "400"
-"brightness" "0.2"
+"brightness" "0.15"
 "_color" "255 150 70"
 "_tb_group" "15"
 }
@@ -4471,7 +4471,7 @@
 "classname" "light"
 "origin" "160 2848 104"
 "radius" "400"
-"brightness" "0.2"
+"brightness" "0.15"
 "_color" "255 150 70"
 "_tb_group" "15"
 }
