@@ -44,6 +44,7 @@ entities and texture conventions are described in `trenchbroom/README.md` and
   over a plain shell that seals the space: each facet is the hull of four
   jittered corners on the rock face and the four behind them on the shell.
   Faces buried in other brushes are cut away, so the overlap costs nothing.
+- Don't build vehicles out of brushes. They come out looking crude.
 - Build curved shapes, like vaults and arches, from facets. Set the texture
   offsets so the pattern runs on from one facet to the next without a jump.
 

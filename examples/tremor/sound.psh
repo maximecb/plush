@@ -685,6 +685,118 @@ class MuffledVoice extends Voice {
     }
 }
 
+// An arc of electricity. In recordings of a Tesla coil and a spark gap, the
+// sparks go off at a steady 60 times a second, and each one is much the same
+// shape: a jump in pressure, rising in a fifth of a millisecond and dying
+// over a few, with a little noise on it. Its spectrum falls about 5 dB an
+// octave from 100 Hz up. Most are of about the same strength, which wanders
+// from one to the next, and a few in a hundred are many times louder.
+// Bursts of noise in its place, which differ every time, sound like the
+// static of a TV instead.
+//
+// A burst starts on a loud one, and dies away quickly once it is over.
+// Otherwise it is a stretch of a steady arc, faded in and out over ARC_SEAM
+// so that one runs into the next.
+let ARC_SEAM = 0.06;
+let ARC_RELEASE = 0.05;
+
+// How many times it discharges a second, and the share of times it misses
+let ARC_HZ = 60.0;
+let ARC_SKIP = 0.03;
+
+// The most arcs that can be heard at once, so they leave room for the rest
+let MAX_ARC_VOICES = 8;
+
+class ArcVoice extends Voice {
+    init(self, gain, len, burst) {
+        Voice.init(self, gain);
+        self.len = len;
+        self.burst = burst;
+        self.end = len + (burst ? ARC_RELEASE : ARC_SEAM);
+
+        // Its strength, which moves to a new level every few discharges
+        self.flick = 1.0; self.flick_to = 1.0; self.flick_wait = 0.0;
+        self.flick_k = lp_coef(30.0);
+
+        // The pressure of the discharges, how quickly the last is dying, and
+        // its rise, which is a low pass
+        self.phase = burst ? 1.0 : rand_range(0.0, 1.0);
+        self.first = burst;
+        self.pulse = 0.0;
+        self.pulse_keep = 0.0;
+        self.rise_k = lp_coef(2500.0);
+        self.rise = 0.0;
+        self.dc_k = lp_coef(25.0);
+        self.dc = 0.0;
+
+        // The crack of noise as each one goes off, with its lows taken off,
+        // and the roughness of its tail, with its highs taken off
+        self.click = 0.0;
+        self.click_keep = decay_rate(0.0003);
+        self.hp_k = lp_coef(1000.0);
+        self.hp_lo = 0.0;
+        self.rough_k = lp_coef(3000.0);
+        self.rough = 0.0;
+    }
+
+    render(self, mix, n) {
+        for (let var i = 0; i < n; ++i) {
+            let white = noise();
+            self.t = self.t + DT;
+            let t = self.t;
+
+            let var env = 1.0;
+            if (self.burst) {
+                env = (t / 0.002).min(1.0) * (1.0 - (t - self.len) / ARC_RELEASE).clip(0.0, 1.0);
+            } else if (t < ARC_SEAM) {
+                env = (t / ARC_SEAM * PI * 0.5).sin();
+            } else if (t > self.len) {
+                env = ((self.end - t).max(0.0) / ARC_SEAM * PI * 0.5).sin();
+            }
+
+            // Now and then it surges for a few discharges, many times louder
+            self.flick_wait = self.flick_wait - DT;
+            if (self.flick_wait <= 0.0) {
+                if (rand_range(0.0, 1.0) < 0.06) {
+                    self.flick_wait = rand_range(0.03, 0.1);
+                    self.flick_to = rand_range(3.0, 8.0);
+                } else {
+                    self.flick_wait = rand_range(0.05, 0.25);
+                    self.flick_to = rand_range(0.55, 1.2);
+                }
+            }
+            self.flick = self.flick + (self.flick_to - self.flick) * self.flick_k;
+
+            // The next discharge, up to a thirtieth of a period off
+            self.phase = self.phase + ARC_HZ * DT;
+            if (self.phase >= 1.0) {
+                self.phase = rand_range(-0.03, 0.03);
+                if (self.first || rand_range(0.0, 1.0) >= ARC_SKIP) {
+                    let var a = rand_range(0.85, 1.15) * self.flick;
+                    if (self.first) a = a * 5.0;
+                    self.first = false;
+                    self.pulse = self.pulse + a;
+                    self.click = self.click + a;
+                    self.pulse_keep = decay_rate(rand_range(0.003, 0.005));
+                }
+            }
+            self.pulse = self.pulse * self.pulse_keep;
+            self.click = self.click * self.click_keep;
+
+            // The pressure, with no lasting push one way
+            self.rise = self.rise + (self.pulse - self.rise) * self.rise_k;
+            self.dc = self.dc + (self.rise - self.dc) * self.dc_k;
+            let push = self.rise - self.dc;
+
+            self.hp_lo = self.hp_lo + (white - self.hp_lo) * self.hp_k;
+            self.rough = self.rough + (white - self.rough) * self.rough_k;
+            let v = (push + (white - self.hp_lo) * self.click * 0.8 + self.rough * self.pulse * 0.8) * env * 0.3;
+            mix.set_f32(i, mix.get_f32(i) + v * self.gain);
+        }
+        return self.t < self.end;
+    }
+}
+
 // The voice for a sound, by name. `param` means what each sound says it does,
 // such as a door's duration.
 // The ring of struck iron: a few band passes that barely damp, so that a
@@ -949,6 +1061,8 @@ fun make_voice(kind, gain, param) {
     if (kind == "hiss") return HissVoice(gain, param > 0.0);
     if (kind == "gib") return GibVoice(gain);
     if (kind == "groan") return GroanVoice(gain, param > 0.0);
+    if (kind == "arc") return ArcVoice(gain, param, false);
+    if (kind == "zap") return ArcVoice(gain, param, true);
     if (kind == "portal") {
         if (whisper_clip == nil) return nil;
         return WhisperVoice(gain, whisper_clip);
@@ -989,19 +1103,108 @@ fun start_voice(kind, gain, param, hz) {
         return;
     }
     if (voices.len >= MAX_VOICES) return;
+    if ((kind == "arc" || kind == "zap") && count_arcs() >= MAX_ARC_VOICES) return;
     let var v = make_voice(kind, gain, param);
     if (v == nil) return;
     if (hz > 0.0) v = MuffledVoice(v, hz);
     voices.push(v);
 }
 
+// Whether a voice is an arc, muffled or not
+fun is_arc(v) {
+    if (v instanceof MuffledVoice) return v.inner instanceof ArcVoice;
+    return v instanceof ArcVoice;
+}
+
+// How many arcs are playing
+fun count_arcs() {
+    let var count = 0;
+    for (let var k = 0; k < voices.len; ++k) {
+        if (is_arc(voices[k])) count = count + 1;
+    }
+    return count;
+}
+
+// The echo of a big hall, for arcs: a few combs, each darkened as it feeds
+// back, then all passes that smear the echoes together
+class Echo {
+    init(self, combs, diffuse, feedback, damp) {
+        self.feedback = feedback;
+        self.damp = damp;
+        self.combs = [];
+        self.diffuse = [];
+        for (let var k = 0; k < combs.len; ++k) self.combs.push(ByteArray.with_size(combs[k] * 4));
+        for (let var k = 0; k < diffuse.len; ++k) self.diffuse.push(ByteArray.with_size(diffuse[k] * 4));
+        self.lens_c = combs;
+        self.lens_d = diffuse;
+        self.pos_c = [];
+        self.lp = [];
+        for (let var k = 0; k < combs.len; ++k) { self.pos_c.push(0); self.lp.push(0.0); }
+        self.pos_d = [];
+        for (let var k = 0; k < diffuse.len; ++k) self.pos_d.push(0);
+    }
+
+    // Add the echo of n samples of src into dst, mix parts of it
+    run(self, src, dst, n, mix) {
+        let fb = self.feedback;
+        let keep = 1.0 - self.damp;
+        let scale = mix / self.combs.len.to_f();
+        for (let var i = 0; i < n; ++i) {
+            let x = src.get_f32(i);
+            let var out = 0.0;
+            for (let var k = 0; k < self.combs.len; ++k) {
+                let b = self.combs[k];
+                let p = self.pos_c[k];
+                let y = b.get_f32(p);
+                let l = self.lp[k] + (y - self.lp[k]) * keep;
+                self.lp[k] = l;
+                b.set_f32(p, x + l * fb);
+                self.pos_c[k] = p + 1 == self.lens_c[k] ? 0 : p + 1;
+                out = out + y;
+            }
+            for (let var k = 0; k < self.diffuse.len; ++k) {
+                let b = self.diffuse[k];
+                let p = self.pos_d[k];
+                let d = b.get_f32(p);
+                b.set_f32(p, out + d * 0.5);
+                out = d - out * 0.5;
+                self.pos_d[k] = p + 1 == self.lens_d[k] ? 0 : p + 1;
+            }
+            dst.set_f32(i, dst.get_f32(i) + x + out * scale);
+        }
+    }
+}
+
+// Arcs are mixed apart and heard through this echo. Their combs are 47 to 88
+// ms long, so it rings for about a second, and it runs on this long after the
+// last arc stops.
+let ARC_ECHO = Echo([2063, 2729, 3217, 3881], [347, 113], 0.7, 0.4);
+let ARC_ECHO_MIX = 0.6;
+let ARC_ECHO_TAIL = 1.5;
+let var arc_tail = 0.0;
+let var arc_buf = ByteArray.with_size(0);
+
 // Fill buf with the next n samples of everything playing
 fun mix_into(buf, n) {
     // A float of zero is all zero bits
     buf.fill_u32(0, n, 0);
 
+    if (arc_buf.len != n * 4) arc_buf = ByteArray.with_size(n * 4);
+    let echo = arc_tail > 0.0 || count_arcs() > 0;
+    if (echo) arc_buf.fill_u32(0, n, 0);
+
     for (let var k = voices.len - 1; k >= 0; --k) {
-        if (!voices[k].render(buf, n)) voices.remove(k);
+        let v = voices[k];
+        if (is_arc(v)) {
+            arc_tail = ARC_ECHO_TAIL;
+            if (!v.render(arc_buf, n)) voices.remove(k);
+        }
+        else if (!v.render(buf, n)) voices.remove(k);
+    }
+
+    if (echo) {
+        ARC_ECHO.run(arc_buf, buf, n, ARC_ECHO_MIX);
+        arc_tail = arc_tail - n.to_f() * DT;
     }
 
     let b0 = echo_bufs[0]; let b1 = echo_bufs[1]; let b2 = echo_bufs[2]; let b3 = echo_bufs[3];

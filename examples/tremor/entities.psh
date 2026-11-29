@@ -907,9 +907,19 @@ let BOLT_WANDER = 0.25;
 let BURST_MIN = 0.08;
 let BURST_MAX = 0.35;
 
+// How loud an arc of the default width is from right next to it, and how
+// far away it can be heard, in meters
+let ARC_GAIN = 0.45;
+let ARC_HEAR_RANGE = 30.0;
+
+// How long each stretch of the sound of an arc that is always on lasts. They
+// overlap a little, as in sound.psh.
+let ARC_SOUND_SEG = 0.5;
+
 class Lightning extends Entity {
-    init(self, spec, end) {
+    init(self, spec, end, player) {
         Entity.init(self, spec.x, spec.y, spec.z, 0.0);
+        self.player = player;
         self.radius = 0.0;
         self.ex = end.x; self.ey = end.y; self.ez = end.z;
 
@@ -950,6 +960,10 @@ class Lightning extends Entity {
         self.burst = 0.0;
         self.rest = blood_rand(0.0, 1.0) * self.mean_rest();
 
+        // Thicker arcs are louder
+        self.gain = ARC_GAIN * (self.width / 0.075).sqrt().clip(0.6, 1.6);
+        self.sound_wait = blood_rand(0.0, ARC_SOUND_SEG);
+
         // Whether it was drawn last frame. One out of sight stands still.
         self.shown = true;
         lightnings.push(self);
@@ -960,9 +974,26 @@ class Lightning extends Entity {
         return (BURST_MIN + BURST_MAX) * 0.5 * (1.0 - self.duty) / self.duty;
     }
 
+    // Make a sound lasting len seconds, if the player is near enough to hear
+    sound(self, kind, len) {
+        let p = self.player;
+        let dx = self.cx - p.x; let dy = self.cy - p.y; let dz = self.cz - p.z;
+        if (dx * dx + dy * dy + dz * dz > ARC_HEAR_RANGE * ARC_HEAR_RANGE) return;
+        emit_sound(kind, self.cx, self.cy, self.cz, len, self.gain);
+    }
+
     update(self, w, dt) {
         Entity.update(self, w, dt);
-        if (!self.shown) return;
+
+        // It keeps striking, and is heard, out of sight, but its bolts only
+        // move while they are seen
+        if (self.duty >= 1.0) {
+            self.sound_wait = self.sound_wait - dt;
+            if (self.sound_wait <= 0.0) {
+                self.sound_wait = (self.sound_wait + ARC_SOUND_SEG).max(0.0);
+                self.sound("arc", ARC_SOUND_SEG);
+            }
+        }
 
         // On part of the time, it strikes for a moment along one channel,
         // then rests
@@ -980,9 +1011,10 @@ class Lightning extends Entity {
                 self.burst = blood_rand(BURST_MIN, BURST_MAX);
                 self.channel = [];
                 self.wait = 0.0;
+                self.sound("zap", self.burst);
             }
         }
-        if (!self.lit) return;
+        if (!self.lit || !self.shown) return;
 
         self.wait = self.wait - dt;
         if (self.wait > 0.0) return;
@@ -1143,7 +1175,7 @@ fun spawn_placed(w, player, out) {
             let size = spec.num("size", FLAME_SIZE * UNITS_PER_METER) / UNITS_PER_METER;
             out.push(Flame(spec.x, spec.y, spec.z, size));
         }
-        else if (spec.kind == "lightning") out.push(Lightning(spec, find_target(w, spec)));
+        else if (spec.kind == "lightning") out.push(Lightning(spec, find_target(w, spec), player));
         else if (spec.kind == "info_target") continue;
         else {
             let e = spawn_entity(spec);
