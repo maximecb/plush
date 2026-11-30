@@ -24,6 +24,11 @@ let PI = 3.14159265358979;
 let PLANE_EPS = 0.00025;
 let BIG = 409.6;
 
+// The size of the grid lava is cut on, small enough that the swell the renderer
+// gives it reads as a curve, and how far the swell takes it up or down
+let LAVA_GRID = 1.0;
+let SWELL_MAX = 0.3;
+
 // Where the moon hangs in the sky, which both the sky and the light bake use
 let MOON_AZ = 0.107;       // Radians right of straight ahead
 let MOON_EL = 0.4054;      // Radians above the horizon
@@ -878,6 +883,9 @@ fun split_face(f, nx, ny, nz, d) {
     return out;
 }
 
+// How close to the edge of a face a grid line can cut it
+let SLICE_EPS = 0.001;
+
 // Slice a face along one axis at every grid line it crosses. Each cut takes
 // the piece below the line off the front and carries the remainder forward, so
 // this costs one split per piece rather than rescanning the whole list.
@@ -898,15 +906,13 @@ fun slice_axis(f, axis, grid, out) {
             if (c > hi) hi = c;
         }
 
-        if (hi - lo <= grid + 0.0125) { out.push(rest); return; }
-
-        // Cut on the grid line just past the low edge, so that the quads of
-        // neighbouring faces line up. A cut landing within the clipper's
-        // epsilon of an edge would hand back a piece identical to the one it
-        // came from and this loop would never end, so keep clear of both ends.
+        // Cut on the grid line just past the low edge, so that every piece is
+        // within one cell. A cut landing within the clipper's epsilon of an
+        // edge would hand back a piece identical to the one it came from and
+        // this loop would never end, so keep clear of both ends.
         let var cut = (lo / grid).floor().to_f() * grid + grid;
-        if (cut - lo < 0.025) cut = cut + grid;
-        if (cut > hi - 0.025) { out.push(rest); return; }
+        if (cut - lo < SLICE_EPS) cut = cut + grid;
+        if (cut > hi - SLICE_EPS) { out.push(rest); return; }
 
         let parts = split_face(rest, nx, ny, nz, cut);
         if (parts.len < 2) { out.push(rest); return; }
@@ -916,9 +922,8 @@ fun slice_axis(f, axis, grid, out) {
     }
 }
 
-// Cut a face into a grid of pieces no larger than `grid` across. The lava uses
-// this: its corners have to be close enough together for a sine wave running
-// through them to read as a curve rather than as a fold.
+// Cut a face into pieces that are each within one cell of a grid. The lava uses
+// this: the renderer works out its swell at the corners of the cells.
 fun subdivide_grid(f, grid, out) {
     let var work = [f];
 
@@ -1034,9 +1039,30 @@ fun key_part(x) {
     return (x * 1000.0 + 0.5).floor().to_s();
 }
 
+// Can the swell of any of these flowing faces carry it across the plane of f?
+fun swell_crosses(flowing, f) {
+    let reach = f.ny.abs() * SWELL_MAX;
+    if (reach <= PLANE_EPS) return false;
+
+    for (let var i = 0; i < flowing.len; ++i) {
+        let v = flowing[i].v;
+        let var lo = f.nx * v[0] + f.ny * v[1] + f.nz * v[2] - f.d;
+        let var hi = lo;
+        for (let var k = 3; k < v.len; k = k + 3) {
+            let s = f.nx * v[k] + f.ny * v[k + 1] + f.nz * v[k + 2] - f.d;
+            if (s < lo) lo = s;
+            if (s > hi) hi = s;
+        }
+        if (lo < reach && hi > 0.0 - reach) return true;
+    }
+    return false;
+}
+
 // The planes the most face area lies on, at most `count` of them. Small brushes
 // added somewhere barely move this ranking, so the tree stays much the same.
-fun area_candidates(face_list, count) {
+// Planes that the `flowing` faces can swell across are left out, as the tree
+// would draw what is beside the lava in the wrong order.
+fun area_candidates(face_list, count, flowing) {
     let by_key = {};
     let planes = [];
     let areas = [];
@@ -1059,6 +1085,7 @@ fun area_candidates(face_list, count) {
     for (let var i = 0; i < planes.len; ++i) {
         let a = areas[i];
         if (best.len == count && a <= best_area[count - 1]) continue;
+        if (swell_crosses(flowing, planes[i])) continue;
         let var j = best.len;
         if (j == count) j = count - 1;
         else { best.push(nil); best_area.push(0.0); }
@@ -1128,7 +1155,12 @@ fun bsp_build(face_list) {
 
     // Candidate planes are the face planes themselves. Trying every one of them
     // is quadratic, so only a few are tried.
-    let candidates = area_candidates(face_list, BSP_CANDIDATES);
+    let flowing = [];
+    for (let var i = 0; i < face_list.len; ++i) {
+        if (face_list[i].flow) flowing.push(face_list[i]);
+    }
+    let var candidates = area_candidates(face_list, BSP_CANDIDATES, flowing);
+    if (candidates.len == 0) candidates = area_candidates(face_list, BSP_CANDIDATES, []);
 
     let var bf = nil;
     let var best_score = 0.0;
@@ -1182,6 +1214,7 @@ fun compute_bounds(node) {
     for (let var i = 0; i < node.on.len; ++i) {
         let f = node.on[i];
         if (f.flow) node.moving = true;
+        let swell = f.flow ? SWELL_MAX : 0.0;
         let n = f.v.len.idiv(3);
         for (let var k = 0; k < n; ++k) {
             let x = f.v[k * 3];
@@ -1190,8 +1223,8 @@ fun compute_bounds(node) {
             if (!any) { lo_x = x; hi_x = x; lo_y = y; hi_y = y; lo_z = z; hi_z = z; any = true; }
             if (x < lo_x) lo_x = x;
             if (x > hi_x) hi_x = x;
-            if (y < lo_y) lo_y = y;
-            if (y > hi_y) hi_y = y;
+            if (y - swell < lo_y) lo_y = y - swell;
+            if (y + swell > hi_y) hi_y = y + swell;
             if (z < lo_z) lo_z = z;
             if (z > hi_z) hi_z = z;
         }

@@ -2,7 +2,7 @@
 // point lights in the map and the moon, and the cuts that let a face carry a
 // pool of light.
 
-from ./world import NUM_LEVELS, MOON_AZ, MOON_EL, PLANE_EPS, Face, texel_u, texel_v, clip_poly, poly_area, split_face, subdivide_grid;
+from ./world import NUM_LEVELS, MOON_AZ, MOON_EL, PLANE_EPS, LAVA_GRID, Face, texel_u, texel_v, clip_poly, poly_area, split_face, subdivide_grid;
 
 // Light is applied per pixel, by scaling the texel as it is read rather than
 // by reading it from a pre-darkened copy of the texture.
@@ -42,10 +42,6 @@ let GREY_TOL = 0.5;
 
 // The level everything starts from, before any lamp or bounce reaches it
 let MIN_LIGHT = 0.04;
-
-// The size of the quads lava is cut into, small enough that the swell the
-// renderer gives their corners reads as a curve
-let LAVA_GRID = 1.0;
 
 // How far a sample looks towards the moon for anything in the way
 let MOON_REACH = 400.0;
@@ -2628,8 +2624,8 @@ fun light_world(w) {
     for (let var i = 0; i < faces.len; ++i) {
         let f = faces[i];
         if (f.flow) {
-            // A moving surface is still cut on a fixed grid: it needs corners
-            // close enough together for the wave to read as a curve
+            // A moving surface is still cut on a fixed grid, which the
+            // renderer gives a swell that is flat across each cell
             subdivide_grid(f, LAVA_GRID, pieces);
         } else {
             let cuts = [[], [], []];

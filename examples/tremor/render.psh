@@ -36,7 +36,7 @@
 from image import Image;
 from random import Xoshiro128;
 from ./config import FRAME_WIDTH, FRAME_HEIGHT;
-from ./world import MOON_AZ, MOON_EL;
+from ./world import MOON_AZ, MOON_EL, LAVA_GRID, SWELL_MAX;
 from ./models import models, Projection, Light;
 
 // Projection. FOCAL is half the frame width over the tangent of half the
@@ -204,12 +204,12 @@ let var g_collecting = false;
 
 let var bsp_root = nil;
 
-// Lava swell. The surface is cut into small quads at load and their corners
+// Lava swell. The surface is cut on a grid at load and the corners of its cells
 // ride a pair of sine waves, one running along x and one along z, so the lava
-// actually moves rather than having its texture slid across it. The waves are
-// a function of world position, so neighbouring quads agree along the edge they
-// share and the surface stays watertight.
-let WAVE_AMP = 0.15;
+// actually moves rather than having its texture slid across it. Each wave is
+// straight between grid lines, which makes every cell flat, so the surface stays
+// watertight however the pieces within a cell were cut.
+let WAVE_AMP = SWELL_MAX * 0.5;
 let WAVE_FREQ = 0.98;
 let var warp_phase = 0.0;
 
@@ -1651,18 +1651,29 @@ fun face_setup(f, cull) {
     let n = f.v.len.idiv(3);
     if (n > MAX_VERTS - 8) return 0;
 
+    // The swell at the low corner of the cell of lava the face is in, and its
+    // slopes across the cell
+    let var cell_x = 0.0; let var cell_z = 0.0;
+    let var swell = 0.0; let var swell_x = 0.0; let var swell_z = 0.0;
+    if (f.flow) {
+        cell_x = (f.bx / LAVA_GRID).floor().to_f() * LAVA_GRID;
+        cell_z = (f.bz / LAVA_GRID).floor().to_f() * LAVA_GRID;
+        let phase_z = warp_phase * 0.83;
+        let sx = WAVE_AMP * (cell_x * WAVE_FREQ + warp_phase).sin();
+        let sz = WAVE_AMP * (cell_z * WAVE_FREQ + phase_z).sin();
+        swell = sx + sz;
+        swell_x = (WAVE_AMP * ((cell_x + LAVA_GRID) * WAVE_FREQ + warp_phase).sin() - sx) / LAVA_GRID;
+        swell_z = (WAVE_AMP * ((cell_z + LAVA_GRID) * WAVE_FREQ + phase_z).sin() - sz) / LAVA_GRID;
+    }
+
     for (let var i = 0; i < n; ++i) {
         let wx = f.v[i * 3];
         let var wy = f.v[i * 3 + 1];
         let wz = f.v[i * 3 + 2];
 
-        // Lava swells: the corner itself rides two sine waves, one along x and
-        // one along z. The texture of a floor comes from x and z, so lifting y
-        // moves the surface without touching the mapping, and nothing seams.
-        if (f.flow) {
-            wy = wy + WAVE_AMP * (wx * WAVE_FREQ + warp_phase).sin()
-                    + WAVE_AMP * (wz * WAVE_FREQ + warp_phase * 0.83).sin();
-        }
+        // The texture of a floor comes from x and z, so lifting y moves the
+        // surface without touching the mapping, and nothing seams
+        if (f.flow) wy = wy + swell + swell_x * (wx - cell_x) + swell_z * (wz - cell_z);
 
         let u = ux * wx + uy * wy + uz * wz + ou;
         let v = vx * wx + vy * wy + vz * wz + ov;
@@ -3593,7 +3604,7 @@ fun prepare_node(node) {
         }
         let hx = (x1 - x0) * 0.5; let hy = (y1 - y0) * 0.5; let hz = (z1 - z0) * 0.5;
         g.bx = x0 + hx; g.by = y0 + hy; g.bz = z0 + hz;
-        g.br = (hx * hx + hy * hy + hz * hz).sqrt() + (g.flow ? 2.0 * WAVE_AMP : 0.0) + 0.01;
+        g.br = (hx * hx + hy * hy + hz * hz).sqrt() + (g.flow ? SWELL_MAX : 0.0) + 0.01;
     }
 
     prepare_node(node.front);
