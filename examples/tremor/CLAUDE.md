@@ -74,6 +74,11 @@ entities and texture conventions are described in `trenchbroom/README.md` and
 
 - Nothing is lit by hand: every surface takes its light from the `light`
   entities in the bake.
+- Tie every light to something in the level that can be seen to give it off,
+  such as a `light_*` face, a flame or lava, and place it close to that source.
+  Don't add lights in mid-air to fill in a dark area: add a fixture, or let the
+  bounce light it. A light's brightness and radius should suit the size of its
+  source.
 - Light also bounces. Lit surfaces pass on some of their light, tinted by
   their texture, and lava, `light_*` fixtures and faces with a fixed `light`
   level glow onto what is around them. It is an approximation: it goes
