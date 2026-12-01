@@ -76,7 +76,7 @@ fun load_level(path) {
 
     $println("building the BSP tree");
     let bsp = build_bsp(lit_faces);
-    set_scene(bsp.root);
+    set_scene(bsp.root, world.moon_dir);
     let main_mem_bytes = $gc_mem_size();
 
     let var tex_bytes = 0;

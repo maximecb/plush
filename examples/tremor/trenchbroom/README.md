@@ -31,6 +31,10 @@ Tremor maps are in the Valve 220 format that TrenchBroom writes.
   (the default) and 90 straight up. It is at full strength within `_inner_cone`
   degrees of that (60 by default), and fades to nothing at `_cone` degrees
   (90 by default).
+- On `worldspawn`, `moonlight` is how bright the moon's light is,
+  `_sunlight_color` its color, and `_sunlight_mangle` the yaw, pitch and roll
+  it shines, which also sets where the moon hangs in the sky. A yaw of 90 and a
+  pitch of -25 put it to the south, 25 degrees up.
 - `func_brush` holds level geometry that needs settings of its own: a `light`
   level to show at instead of a baked one, an `alpha` below 1 to make it
   see-through, or a `flow` of 0 or 1 that overrides the texture name.

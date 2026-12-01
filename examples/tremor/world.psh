@@ -29,7 +29,7 @@ let BIG = 409.6;
 let LAVA_GRID = 1.0;
 let SWELL_MAX = 0.3;
 
-// Where the moon hangs in the sky, which both the sky and the light bake use
+// Where the moon hangs in the sky of a map that does not say
 let MOON_AZ = 0.107;       // Radians right of straight ahead
 let MOON_EL = 0.4054;      // Radians above the horizon
 
@@ -229,6 +229,11 @@ class World {
         // its colour, set by `_sunlight_color`
         self.moon_light = 0.0;
         self.moon_color = [1.0, 1.0, 1.0];
+
+        // The way to it, set by `_sunlight_mangle`, which both the sky and
+        // the light bake use
+        let ce = MOON_EL.cos();
+        self.moon_dir = [ce * MOON_AZ.sin(), MOON_EL.sin(), ce * MOON_AZ.cos()];
 
         self.spawn_x = 0.0;
         self.spawn_y = 1.6;
@@ -668,6 +673,17 @@ fun valve_yaw(ent) {
     return (90.0 - deg) * PI / 180.0;
 }
 
+// The way a mangle, "yaw pitch roll" in degrees, points, in our axes
+fun valve_mangle(li, s) {
+    let m = valve_words(s);
+    if (m.len != 3) valve_error(li, "bad mangle: " + s);
+    let d = PI / 180.0;
+    let yaw = parse_num(m[0]) * d;
+    let pitch = parse_num(m[1]) * d;
+    let cp = pitch.cos();
+    return [cp * yaw.cos(), pitch.sin(), cp * yaw.sin()];
+}
+
 // The texture name of the first face of a brush that has one
 fun brush_tex_name(planes) {
     for (let var i = 0; i < planes.len; ++i) {
@@ -694,6 +710,12 @@ fun valve_entity(w, li, ent, brushes) {
         if (cls == "worldspawn") {
             w.moon_light = valve_num(ent, "moonlight", 0.0);
             w.moon_color = valve_color(li, ent, "_sunlight_color");
+            if (ent.has("_sunlight_mangle")) {
+                // The way its light goes, so the moon is the other way
+                let d = valve_mangle(li, ent["_sunlight_mangle"]);
+                if (d[1] >= 0.0) valve_error(li, "_sunlight_mangle has to point down");
+                w.moon_dir = [0.0 - d[0], 0.0 - d[1], 0.0 - d[2]];
+            }
         }
         let var light = -1;
         if (ent.has("light")) light = ent["light"].parse_int(10).clip(0, NUM_LEVELS - 1);
@@ -808,24 +830,16 @@ fun valve_entity(w, li, ent, brushes) {
             valve_num(ent, "brightness", 1.0), c[0], c[1], c[2],
             0.0, 0.0, 0.0, 0.0 - 2.0, 0.0 - 2.0];
         if (cls == "light_spot") {
-            let var yaw = 0.0;
-            let var pitch = 0.0 - 90.0;
-            if (ent.has("mangle")) {
-                let m = valve_words(ent["mangle"]);
-                if (m.len != 3) valve_error(li, "bad mangle: " + ent["mangle"]);
-                yaw = parse_num(m[0]);
-                pitch = parse_num(m[1]);
-            }
+            let dir = valve_mangle(li, ent.has("mangle") ? ent["mangle"] : "0 -90 0");
             let inner = valve_num(ent, "_inner_cone", SPOT_INNER);
             let outer = valve_num(ent, "_cone", SPOT_OUTER);
             if (inner < 0.0 || inner >= outer || outer > 180.0) {
                 valve_error(li, "light_spot needs 0 <= _inner_cone < _cone <= 180");
             }
             let d = PI / 180.0;
-            let cp = (pitch * d).cos();
-            L[8] = cp * (yaw * d).cos();
-            L[9] = (pitch * d).sin();
-            L[10] = cp * (yaw * d).sin();
+            L[8] = dir[0];
+            L[9] = dir[1];
+            L[10] = dir[2];
             L[11] = (inner * d).cos();
             L[12] = (outer * d).cos();
         }

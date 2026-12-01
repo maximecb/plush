@@ -2,7 +2,7 @@
 // point lights in the map and the moon, and the cuts that let a face carry a
 // pool of light.
 
-from ./world import NUM_LEVELS, MOON_AZ, MOON_EL, PLANE_EPS, LAVA_GRID, Face, texel_u, texel_v, clip_poly, poly_area, split_face, subdivide_grid;
+from ./world import NUM_LEVELS, PLANE_EPS, LAVA_GRID, Face, texel_u, texel_v, clip_poly, poly_area, split_face, subdivide_grid;
 
 // Light is applied per pixel, by scaling the texel as it is read rather than
 // by reading it from a pre-darkened copy of the texture.
@@ -51,6 +51,9 @@ let var brushes = nil;
 let var lights = nil;
 let var moon_light = 0.0;
 let var moon_color = [1.0, 1.0, 1.0];
+
+// The way to the moon
+let var moon_x = 0.0; let var moon_y = 1.0; let var moon_z = 0.0;
 
 // The red, green and blue levels `shade` worked out last
 let var at_r = 0.0;
@@ -1240,10 +1243,7 @@ fun lamps_at(list, cx, cy, cz, nx, ny, nz) {
     // The moon is far enough off to be a direction rather than a place, and
     // does not fade with distance
     if (moon_light > 0.0) {
-        let ce = MOON_EL.cos();
-        let dx = ce * MOON_AZ.sin();
-        let dy = MOON_EL.sin();
-        let dz = ce * MOON_AZ.cos();
+        let dx = moon_x; let dy = moon_y; let dz = moon_z;
         let ndotl = nx * dx + ny * dy + nz * dz;
         if (ndotl > 0.0 && !occluded(cx, cy, cz,
             cx + dx * MOON_REACH, cy + dy * MOON_REACH, cz + dz * MOON_REACH)) {
@@ -1344,10 +1344,7 @@ fun light_level_at(x, y, z) {
     }
 
     if (moon_light > 0.0) {
-        let ce = MOON_EL.cos();
-        let dx = ce * MOON_AZ.sin();
-        let dy = MOON_EL.sin();
-        let dz = ce * MOON_AZ.cos();
+        let dx = moon_x; let dy = moon_y; let dz = moon_z;
         if (!occluded(x, y, z, x + dx * MOON_REACH, y + dy * MOON_REACH, z + dz * MOON_REACH)) {
             let p = moon_light * 0.675;
             lr = lr + p * moon_color[0]; lg = lg + p * moon_color[1]; lb = lb + p * moon_color[2];
@@ -2627,6 +2624,7 @@ fun light_world(w) {
     lights = w.lights;
     moon_light = w.moon_light;
     moon_color = w.moon_color;
+    moon_x = w.moon_dir[0]; moon_y = w.moon_dir[1]; moon_z = w.moon_dir[2];
     build_grid(brushes);
     samples = {};
     lights_face = nil;

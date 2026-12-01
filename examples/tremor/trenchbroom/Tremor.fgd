@@ -5,6 +5,7 @@
 [
     moonlight(float) : "Brightness of the light from the moon in the sky, 0 for none. The sky also gives a faint fill" : "0"
     _sunlight_color(color255) : "Color of the light from the moon" : "255 255 255"
+    _sunlight_mangle(string) : "Yaw, pitch and roll of the light from the moon, which hangs in the sky the other way. The pitch is how far it is above the horizon, below 0. By default, it is to the north" : "264 -23 0"
 ]
 
 @SolidClass = func_brush : "Level geometry with a forced light level, an alpha, or a flow override"

@@ -36,7 +36,7 @@
 from image import Image;
 from random import Xoshiro128;
 from ./config import FRAME_WIDTH, FRAME_HEIGHT;
-from ./world import MOON_AZ, MOON_EL, LAVA_GRID, SWELL_MAX;
+from ./world import LAVA_GRID, SWELL_MAX;
 from ./models import models, Projection, Light;
 
 // Projection. FOCAL is half the frame width over the tangent of half the
@@ -1016,9 +1016,11 @@ fun glow_disc(cx, cy, r, add) {
     }
 }
 
+// The way to the moon
+let var moon_x = 0.0; let var moon_y = 1.0; let var moon_z = 0.0;
+
 fun draw_moon() {
-    let ce = MOON_EL.cos();
-    if (!project_dir(ce * MOON_AZ.sin(), MOON_EL.sin(), ce * MOON_AZ.cos())) return;
+    if (!project_dir(moon_x, moon_y, moon_z)) return;
     let mx = proj_x.floor();
     let my = proj_y.floor();
     if (mx < 0 - MOON_HALO_R || mx > FRAME_WIDTH + MOON_HALO_R) return;
@@ -3616,11 +3618,13 @@ fun prepare_node(node) {
     prepare_node(node.back);
 }
 
-// Take the tree to draw. This has to happen before the render actors are
-// started, since each one gets its own copy of it when it is spawned.
-fun set_scene(root) {
+// Take the tree to draw, and the way to the moon. This has to happen before
+// the render actors are started, since each one gets its own copy of them when
+// it is spawned.
+fun set_scene(root, moon_dir) {
     prepare_node(root);
     bsp_root = root;
+    moon_x = moon_dir[0]; moon_y = moon_dir[1]; moon_z = moon_dir[2];
 }
 
 class RenderBandRequest {
