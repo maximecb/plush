@@ -19,6 +19,8 @@ entities and texture conventions are described in `trenchbroom/README.md` and
   at 1.6 m. A step can rise at most 0.7 m. Stairs use 0.4 m risers (16 units)
   on 0.8 m treads (32 units), a slope of 1 in 2. Treads as deep as the risers
   make a stair that looks like a ladder.
+- The clear floor area at the base of a set of stairs should be at least as
+  wide as the stairs along both dimensions.
 
 ## Textures
 
