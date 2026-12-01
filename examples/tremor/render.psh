@@ -1516,6 +1516,7 @@ fun raster_spans(first, count) {
     let l_min = g_l_min;
     let l_max = g_l_max;
     let inv_alpha = g_inv_alpha;
+    let sub_max_f = SUB_MAX.to_f();
     let x_off = 0.5 - g_ref_x;
 
     let var span_px = 0;
@@ -1553,9 +1554,13 @@ fun raster_spans(first, count) {
         while (x < piece_end) {
             let var run = SUB_MAX;
             if (wscale > 0.0) {
-                let n = (w * wscale).floor();
-                if (n < run) run = n;
-                if (run < 1) run = 1;
+                // Compare as a float so a near-zero dwdx can't overflow the
+                // integer conversion
+                let nf = w * wscale;
+                if (nf < sub_max_f) {
+                    run = nf.floor();
+                    if (run < 1) run = 1;
+                }
             }
 
             let var xe = x + run;
