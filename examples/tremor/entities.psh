@@ -9,7 +9,7 @@
 from ./physics import move_body, brush_top, brush_hits, is_lava, ray_brushes, contains, GRAVITY, PUSH_RATE;
 from ./models import get_model, add_model, box_model, slab_model, blob_model, models;
 from ./world import load_texture, box_brush, set_box_brush_y, valve_words, parse_num, TEX_DIR, TEXELS_PER_METER, UNITS_PER_METER;
-from ./lighting import light_level_at, occluded, SHADE_MAX;
+from ./lighting import light_level_at, light_level_facing, occluded, SHADE_MAX;
 
 // --- Player ---
 
@@ -1207,6 +1207,10 @@ let DOOR_WAIT = 3.0;
 
 let DOOR_EDGE_TEX = "metal_dark";
 
+// Where the light on a door is sampled: out from its face and up, in meters
+let DOOR_LIGHT_OUT = 0.5;
+let DOOR_LIGHT_UP = 1.2;
+
 // How loud a door is, from right next to it
 let DOOR_GAIN = 0.675;
 
@@ -1253,13 +1257,19 @@ class Door extends Entity {
             load_texture(TEX_DIR + DOOR_EDGE_TEX + ".png"), TEXELS_PER_METER);
         self.model = add_model("door " + models.len.to_s(), model);
 
-        // Lit as the brighter of the two rooms it stands between, taken a
-        // little out from each face before its box is in the way
-        let var ox = 0.0;
-        let var oz = 0.0;
-        if (self.yaw == 0.0) oz = 1.0; else ox = 1.0;
-        let ly = spec.y0 + 1.2;
-        self.light = light_level_at(self.x - ox, ly, self.z - oz).max(light_level_at(self.x + ox, ly, self.z + oz));
+        // Each face is lit by the room on its side: the model's own light comes
+        // from the brighter side, and its ambient is the light on the other
+        let var nx = 0.0;
+        let var nz = 0.0;
+        if (self.yaw == 0.0) nz = 1.0; else nx = 1.0;
+        let out = depth * 0.5 + DOOR_LIGHT_OUT;
+        let ly = spec.y0 + DOOR_LIGHT_UP;
+        let back = light_level_facing(self.x - nx * out, ly, self.z - nz * out, 0.0 - nx, 0.0, 0.0 - nz);
+        let front = light_level_facing(self.x + nx * out, ly, self.z + nz * out, nx, 0.0, nz);
+        self.light = front.max(back);
+        let ambient = front.min(back) / self.light;
+        let side = front >= back ? 1.0 : -1.0;
+        self.model_light = [ambient, 1.0 - ambient, nx * side, 0.0, nz * side];
         self.fixed_light = true;
         self.lit = true;
 

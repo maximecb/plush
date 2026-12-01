@@ -109,9 +109,18 @@ entities and texture conventions are described in `trenchbroom/README.md` and
   show under it.
 - Flames burn at 20/s and lava at 40/s, so keep wall torches out of the
   player's reach, 3.5 m up.
-- A door is not in the light bake. Make the space it rises into solid, and
-  sink its sides a little into its doorway's walls, so that no gap shows.
-  Doors that slide up use `door_iron`.
+- A door is not in the light bake. Each of its faces is lit by the room on
+  that side.
+- Give a door that slides up a clear pocket in the wall above to rise into,
+  a little thicker than the door: make the door thinner or the wall thicker
+  if need be. Leave about 5% of the door showing below the pocket when it is
+  open, and sink its sides a little into its doorway's walls, so that no gap
+  shows.
+- A door's frame goes around its sides and top, and stops there. Don't run it
+  up to the ceiling.
+- Pick a door texture that suits the level, such as `door_iron` for a dungeon
+  or `door_waffle` for a base. When turning door brushes into `func_door`s,
+  keep their texture.
 - Give bridges over a drop a parapet 0.8 m high, above the 0.7 m a monster can
   step up, so that monsters chasing the player don't walk off.
 

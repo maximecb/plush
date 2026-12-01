@@ -1301,6 +1301,21 @@ fun bounce_room(r, g, b) {
     return (1.0 - r.max(g).max(b)).clip(0.0, 1.0);
 }
 
+// The light level on a surface facing (nx, ny, nz) that is not in the bake, such
+// as a door, from a point just off it. It is drawn without colour, so this is the
+// brightness of the three channels together. Only works once light_world has run.
+fun light_level_facing(x, y, z, nx, ny, nz) {
+    lamps_at(lights, x, y, z, nx, ny, nz);
+    let lr = MIN_LIGHT + dir_r;
+    let lg = MIN_LIGHT + dir_g;
+    let lb = MIN_LIGHT + dir_b;
+
+    indirect_at(x, y, z, nx, ny, nz, true);
+    let room = bounce_room(lr, lg, lb);
+    shade(lr + ind_r * room, lg + ind_g * room, lb + ind_b * room);
+    return at_r * 0.299 + at_g * 0.587 + at_b * 0.114;
+}
+
 // The light level at a point in the open, such as where a model stands, on the
 // same scale as light_at, with its channels left in `at_r`, `at_g` and `at_b`.
 // There is no surface to face the lamps, so each one counts as much as it
