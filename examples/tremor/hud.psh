@@ -117,15 +117,49 @@ fun blended_text(img, font, x, y, text, color, alpha) {
     }
 }
 
-// The player's message, centred across the view 60% of the way down
+// Break text up into lines that fit a width in pixels, at its line breaks and
+// between words
+fun wrap_text(font, text, width) {
+    let lines = [];
+    let parts = text.split("\n");
+    for (let var i = 0; i < parts.len; ++i) {
+        let words = parts[i].split(" ");
+        let var line = words[0];
+        for (let var k = 1; k < words.len; ++k) {
+            let longer = line + " " + words[k];
+            if (font.text_width(longer) <= width) {
+                line = longer;
+            } else {
+                lines.push(line);
+                line = words[k];
+            }
+        }
+        lines.push(line);
+    }
+    return lines;
+}
+
+// The last message drawn, and the lines it takes up
+let var message_text = nil;
+let var message_lines = [];
+
+// The player's message, centred across the view 65% of the way down
 fun draw_message(img, player) {
     let alpha = player.message_alpha();
     if (alpha <= 0.0) return;
-    let text = player.message;
-    let x = (FRAME_WIDTH - message_font.text_width(text)).idiv(2);
-    let y = (FRAME_HEIGHT * 3).idiv(5) - message_font.char_h.idiv(2);
-    blended_text(img, message_font, x + SHADOW, y + SHADOW, text, SHADOW_COLOR, alpha);
-    blended_text(img, message_font, x, y, text, MESSAGE_COLOR, alpha);
+    if (message_text != player.message) {
+        message_text = player.message;
+        message_lines = wrap_text(message_font, message_text, (FRAME_WIDTH * 4).idiv(5));
+    }
+
+    let var y = (FRAME_HEIGHT * 65).idiv(100) - (message_font.char_h * message_lines.len).idiv(2);
+    for (let var i = 0; i < message_lines.len; ++i) {
+        let line = message_lines[i];
+        let x = (FRAME_WIDTH - message_font.text_width(line)).idiv(2);
+        blended_text(img, message_font, x + SHADOW, y + SHADOW, line, SHADOW_COLOR, alpha);
+        blended_text(img, message_font, x, y, line, MESSAGE_COLOR, alpha);
+        y = y + message_font.char_h;
+    }
 }
 
 // The level done: the view has faded to white, and what the player did is

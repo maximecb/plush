@@ -41,6 +41,11 @@ Tremor maps are in the Valve 220 format that TrenchBroom writes.
   back up. With `start` set to `bottom`, it waits at the bottom at first.
   It sets off a second after the player steps on, and comes to them when they
   wait at the other end. Whatever stands on it rides with it.
+- `trigger_once` shows its `message` the first time the player is in the box
+  around one of its brushes, which are neither seen nor solid. Give them the
+  `trigger` texture. `\n` in the message starts a new line. It stays up for
+  `time` seconds before it fades (8 by default, or longer for a long message),
+  and comes up `delay` seconds after the player comes in.
 - `lightning` arcs from its origin to the `info_target` whose `targetname`
   its `target` names. TrenchBroom draws a line between the two. `duty` below
   1 makes it strike now and then rather than crackle without a break.

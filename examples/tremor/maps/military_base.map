@@ -5074,6 +5074,21 @@
 }
 }
 
+// A hint once the player is through the first door, from the arrival checkpoint
+{
+"classname" "trigger_once"
+"message" "This map is loosely inspired by Doom levels"
+"time" "6"
+{
+( -72 -80 64 ) ( -72 -80 0 ) ( -72 -16 0 ) trigger [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 72 48 128 ) ( 72 -16 128 ) ( 72 -16 192 ) trigger [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -8 -80 0 ) ( -72 -80 0 ) ( -72 -80 64 ) trigger [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 72 -16 192 ) ( 72 -16 128 ) ( 136 -16 128 ) trigger [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -72 -16 0 ) ( -72 -80 0 ) ( -8 -80 0 ) trigger [ 1 0 0 0 ] [ 0 1 0 0 ] 0 1 1
+( 136 -16 128 ) ( 72 -16 128 ) ( 72 48 128 ) trigger [ 1 0 0 0 ] [ 0 1 0 0 ] 0 1 1
+}
+}
+
 // Doors, 6 thick in a pocket of 8, each sunk a little into its jambs
 {
 "classname" "func_door"

@@ -239,6 +239,24 @@ class World {
         self.entity_specs = [];
         self.door_specs = [];
         self.elevator_specs = [];
+        self.trigger_specs = [];
+    }
+}
+
+// How long a message from a trigger stays up unless the map says, in seconds,
+// and how many characters of a longer one can be read in a second
+let TRIGGER_TIME = 8.0;
+let READ_RATE = 15.0;
+
+// A trigger of the map: the areas the player sets it off in, each a box as
+// [x0, y0, z0, x1, y1, z1], the message it shows them, how long that stays up
+// before it fades, and how long after they set it off it comes up
+class TriggerSpec {
+    init(self, boxes, message, time, delay) {
+        self.boxes = boxes;
+        self.message = message;
+        self.time = time;
+        self.delay = delay;
     }
 }
 
@@ -593,7 +611,7 @@ fun valve_plane(w, li, s) {
     let p = Plane(nx, ny, nz, d);
     p.rx = q[0] * k; p.ry = q[2] * k; p.rz = q[1] * k;
     let name = t[15];
-    if (name != "skip") {
+    if (name != "skip" && name != "trigger") {
         p.tex = get_tex(w, name);
         p.flow = is_flow_tex(name);
 
@@ -745,6 +763,27 @@ fun valve_entity(w, li, ent, brushes) {
             if (top_tex == nil || side_tex == nil) valve_error(li, "elevator with no texture on its top or sides");
             w.elevator_specs.push(ElevatorSpec(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, travel, speed, down, top_tex, side_tex));
         }
+        return;
+    }
+
+    // The brushes of a trigger are the areas it covers
+    if (cls == "trigger_once") {
+        if (brushes.len == 0) valve_error(li, cls + " has no brushes");
+        if (!ent.has("message")) valve_error(li, cls + " has no message");
+
+        // A \n in the map file is written out as those two characters
+        let message = "\n".join(ent["message"].split("\\n"));
+        let time = valve_num(ent, "time", TRIGGER_TIME.max(message.len.to_f() / READ_RATE));
+        let delay = valve_num(ent, "delay", 0.0);
+        if (time < 0.0 || delay < 0.0) valve_error(li, cls + " with a negative time or delay");
+
+        let boxes = [];
+        for (let var i = 0; i < brushes.len; ++i) {
+            let b = Brush(brushes[i]);
+            set_brush_bounds(b, brush_polys(brushes[i]));
+            boxes.push([b.x0, b.y0, b.z0, b.x1, b.y1, b.z1]);
+        }
+        w.trigger_specs.push(TriggerSpec(boxes, message, time, delay));
         return;
     }
 

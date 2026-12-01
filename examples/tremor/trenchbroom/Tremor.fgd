@@ -45,6 +45,13 @@
     ]
 ]
 
+@SolidClass = trigger_once : "Area that shows the player a message the first time they are in it. It is neither seen nor solid. Each brush counts as the box around it."
+[
+    message(string) : "The message, with \n for a new line. Long lines are wrapped"
+    time(float) : "How long the message stays up before it fades, in seconds. By default, 8 or as long as it takes to read"
+    delay(float) : "How long after the player comes in it shows, in seconds" : "0"
+]
+
 @PointClass size(-16 -16 0, 16 16 68) color(0 255 0) = info_player_start : "Where the player starts, standing at the origin"
 [
     angle(integer) : "Facing, in degrees" : 0

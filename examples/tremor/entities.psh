@@ -39,8 +39,11 @@ let MAX_ARMOR = 100;
 // there is armor left to take it
 let ARMOR_ABSORB = 0.3;
 
-// How long a message to the player takes to fade out, in seconds
-let MESSAGE_TIME = 5.0;
+// How long a message to the player stays up, unless it is a hint from a
+// trigger, which says itself, and how long it then takes to fade out, in
+// seconds
+let MESSAGE_TIME = 4.0;
+let MESSAGE_FADE = 1.0;
 
 // How long being hurt shows, in the red of the view and the health number
 let HURT_FLASH_TIME = 0.6;
@@ -1158,8 +1161,44 @@ fun spawn_entities(w, player) {
     return out;
 }
 
-// Add the point entities of the map to a list, counting the monsters
+// Shows the player a hint the first time they are in its area, and is gone.
+// There is nothing to see of it.
+class Trigger extends Entity {
+    init(self, spec) {
+        let b = spec.boxes[0];
+        Entity.init(self, (b[0] + b[3]) * 0.5, b[1], (b[2] + b[5]) * 0.5, 0.0);
+        self.boxes = spec.boxes;
+        self.message = spec.message;
+        self.time = spec.time;
+        self.delay = spec.delay;
+
+        // Touched in its own way, by overlaps()
+        self.radius = 0.0;
+    }
+
+    update(self, w, dt) {}
+
+    overlaps(self, p) {
+        for (let var i = 0; i < self.boxes.len; ++i) {
+            let b = self.boxes[i];
+            if (p.x + p.radius > b[0] && p.x - p.radius < b[3]
+                && p.z + p.radius > b[2] && p.z - p.radius < b[5]
+                && p.y + p.height > b[1] && p.y < b[4]) return true;
+        }
+        return false;
+    }
+
+    touch(self, w, player) {
+        player.give_hint(self.message, self.time, self.delay);
+        return true;
+    }
+}
+
+// Add the point entities and the triggers of the map to a list, counting the
+// monsters
 fun spawn_placed(w, player, out) {
+    for (let var i = 0; i < w.trigger_specs.len; ++i) out.push(Trigger(w.trigger_specs[i]));
+
     for (let var i = 0; i < w.entity_specs.len; ++i) {
         let spec = w.entity_specs[i];
         if (spec.kind == "claw_cyborg") {
@@ -3215,10 +3254,17 @@ class Player extends Entity {
         self.shells = 0;
         self.keycard = false;
 
-        // A line of text shown to the player, and how long it has left to
-        // fade out
+        // Text shown to the player, how long it has left, its fade included,
+        // and whether it is a hint
         self.message = nil;
         self.message_time = 0.0;
+        self.message_is_hint = false;
+
+        // A hint still to be shown, the time it will stay up, and how long
+        // until it is due
+        self.hint = nil;
+        self.hint_time = 0.0;
+        self.hint_delay = 0.0;
 
         // How long they have been playing, how many monsters they have
         // killed out of how many there are, and whether they have finished
@@ -3400,20 +3446,48 @@ class Player extends Entity {
         self.finished = true;
         self.finish_time = 0.0;
         self.message = nil;
+        self.hint = nil;
         self.next_map = next;
         self.events.push(next != nil ? "portal" : "pickup");
     }
 
-    // Show the player a line of text, which then fades out
+    // Show the player a message, over any other, which then fades out
     tell(self, text) {
         self.message = text;
-        self.message_time = MESSAGE_TIME;
+        self.message_time = MESSAGE_TIME + MESSAGE_FADE;
+        self.message_is_hint = false;
+    }
+
+    // Show the player a hint, for `time` seconds before it fades out. It comes
+    // up `delay` seconds from now, or once any message that is not a hint has
+    // gone if that is later. Only the last hint asked for waits.
+    give_hint(self, text, time, delay) {
+        self.hint = text;
+        self.hint_time = time;
+        self.hint_delay = delay;
+    }
+
+    // Advance the message and the hint waiting by one frame
+    update_message(self, dt) {
+        if (self.message != nil) {
+            self.message_time = self.message_time - dt;
+            if (self.message_time <= 0.0) self.message = nil;
+        }
+        if (self.hint != nil) {
+            self.hint_delay = self.hint_delay - dt;
+            if (self.hint_delay <= 0.0 && (self.message == nil || self.message_is_hint)) {
+                self.message = self.hint;
+                self.message_time = self.hint_time + MESSAGE_FADE;
+                self.message_is_hint = true;
+                self.hint = nil;
+            }
+        }
     }
 
     // How opaque the message is, from 1 when shown down to 0
     message_alpha(self) {
         if (self.message == nil) return 0.0;
-        return (self.message_time / MESSAGE_TIME).clip(0.0, 1.0);
+        return (self.message_time / MESSAGE_FADE).clip(0.0, 1.0);
     }
 
     // Take `amount` of something picked up. Returns false if the player has
@@ -3465,10 +3539,7 @@ class Player extends Entity {
     // Advance the player by one frame. `mf` and `ms` are how hard they are
     // pushing forward and sideways, each -1, 0 or 1.
     move(self, w, dt, mf, ms, want_up, want_down) {
-        if (self.message != nil) {
-            self.message_time = self.message_time - dt;
-            if (self.message_time <= 0.0) self.message = nil;
-        }
+        self.update_message(dt);
 
         // Done, they stay where they are
         if (self.finished) {

@@ -159,6 +159,20 @@
 }
 }
 
+// A hint halfway along the entry
+{
+"classname" "trigger_once"
+"message" "This map is a test of Tremor's indirect\nlighting abilities"
+{
+( -128 -334 64 ) ( -128 -334 0 ) ( -128 -270 0 ) trigger [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 128 -206 160 ) ( 128 -270 160 ) ( 128 -270 224 ) trigger [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -64 -334 0 ) ( -128 -334 0 ) ( -128 -334 64 ) trigger [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 128 -270 224 ) ( 128 -270 160 ) ( 192 -270 160 ) trigger [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -128 -270 0 ) ( -128 -334 0 ) ( -64 -334 0 ) trigger [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 192 -270 160 ) ( 128 -270 160 ) ( 128 -206 160 ) trigger [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+}
+}
+
 // The atrium: x -11.2..11.2, z 0..28.8, 11.2 m high. A laylight over its middle
 // lights the floor below it and leaves the edges to the bounce.
 {
