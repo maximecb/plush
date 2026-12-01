@@ -2329,7 +2329,8 @@ def jpeg_info(d):
 
 def jpeg_decode(data):
     """Decode a JPEG with lib/std/jpeg.psh, run by this repository's plush"""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.abspath(os.path.join(here, '..', '..', '..'))
     plush = None
     for build in ('release', 'debug'):
         p = os.path.join(root, 'target', build, 'plush')
@@ -2483,7 +2484,7 @@ def write_glb(path, tris, image, mime, name, skin=None):
 
     pbr = {'metallicFactor': 0.0, 'roughnessFactor': 1.0}
     js = {
-        'asset': {'version': '2.0', 'generator': 'scripts/model_to_glb.py'},
+        'asset': {'version': '2.0', 'generator': 'examples/tremor/scripts/model_to_glb.py'},
         'scene': 0,
         'scenes': [{'nodes': [0]}],
         'nodes': [{'mesh': 0, 'name': name}],
