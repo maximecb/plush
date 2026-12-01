@@ -8,7 +8,7 @@
 from args import ArgParser;
 
 let args = ArgParser("Walk around a texture-mapped level, Quake style")
-    .opt_int("width", 1280, "Frame width in pixels")
+    .opt_int("width", nil, "Frame width in pixels (default: 16:9 for the height)")
     .opt_int("height", 720, "Frame height in pixels")
     .opt_int("actors", 8, "Number of actors rendering bands of the frame")
     .flag("bench", "Render a set tour of the level without a window and report the time per frame")
@@ -17,7 +17,13 @@ let args = ArgParser("Walk around a texture-mapped level, Quake style")
     .pos_str("map", "examples/tremor/maps/level1.map", "Level file to load")
     .parse_args();
 
-let FRAME_WIDTH = args.width;
+// The width of a 16:9 frame, to the nearest even number, which makes 480p 854
+// wide
+fun wide_width(h) {
+    return (h * 16 + 9).idiv(18) * 2;
+}
+
+let FRAME_WIDTH = args.width != nil ? args.width : wide_width(args.height);
 let FRAME_HEIGHT = args.height;
 
 let MAP_PATH = args.map;
