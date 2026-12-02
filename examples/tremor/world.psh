@@ -7,6 +7,7 @@
 // extra: the renderer only ever sees convex polygons.
 
 from png import load_png;
+from ./screen import ScreenTexture, SCREEN_W, SCREEN_SHOWN;
 
 let TEX_DIR = "examples/tremor/textures/";
 
@@ -245,6 +246,10 @@ class World {
         self.door_specs = [];
         self.elevator_specs = [];
         self.trigger_specs = [];
+        self.terminal_specs = [];
+
+        // The textures of the terminals' screens, numbered as they are
+        self.screens = [];
     }
 }
 
@@ -262,6 +267,19 @@ class TriggerSpec {
         self.message = message;
         self.time = time;
         self.delay = delay;
+    }
+}
+
+// The text a terminal types out, how fast, and where its screen is: the middle
+// of its face, the way the face looks out, and half its width and height
+class TerminalSpec {
+    init(self, screen, message, speed, x, y, z, nx, nz, hw, hh) {
+        self.screen = screen;
+        self.message = message;
+        self.speed = speed;
+        self.x = x; self.y = y; self.z = z;
+        self.nx = nx; self.nz = nz;
+        self.hw = hw; self.hh = hh;
     }
 }
 
@@ -785,6 +803,63 @@ fun valve_entity(w, li, ent, brushes) {
             if (top_tex == nil || side_tex == nil) valve_error(li, "elevator with no texture on its top or sides");
             w.elevator_specs.push(ElevatorSpec(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, travel, speed, down, top_tex, side_tex));
         }
+        return;
+    }
+
+    // A terminal's brush is solid, and its one textured face is the screen,
+    // which shows a texture of its own fitted to the face, at full brightness
+    if (cls == "func_terminal") {
+        if (brushes.len != 1) valve_error(li, cls + " needs one brush");
+        let planes = brushes[0];
+        let polys = brush_polys(planes);
+        let var face = 0 - 1;
+        for (let var i = 0; i < planes.len; ++i) {
+            if (planes[i].tex == nil || polys[i] == nil) continue;
+            if (face >= 0) valve_error(li, cls + " with more than one textured face: give all but the screen skip");
+            face = i;
+        }
+        if (face < 0) valve_error(li, cls + " with no screen: texture one of its faces");
+        let p = planes[face];
+        if (p.ny.abs() > 0.001) valve_error(li, cls + " with a screen that is not upright");
+
+        // Its extent to the right as it is looked at, and up
+        let rx = 0.0 - p.nz; let rz = p.nx;
+        let poly = polys[face];
+        let var u0 = 1000000.0; let var u1 = -1000000.0;
+        let var y0 = 1000000.0; let var y1 = -1000000.0;
+        let var cx = 0.0; let var cz = 0.0;
+        let n = poly.len.idiv(3);
+        for (let var k = 0; k < n; ++k) {
+            let u = rx * poly[k * 3] + rz * poly[k * 3 + 2];
+            u0 = u0.min(u); u1 = u1.max(u);
+            y0 = y0.min(poly[k * 3 + 1]); y1 = y1.max(poly[k * 3 + 1]);
+            cx = cx + poly[k * 3]; cz = cz + poly[k * 3 + 2];
+        }
+
+        let index = w.screens.len;
+        let c = valve_color(li, ent, "_color");
+        let var color = 0xFF_70_FF_96;
+        if (ent.has("_color")) {
+            color = 0xFF_00_00_00 | ((c[0] * 255.0).floor() << 16) | ((c[1] * 255.0).floor() << 8) | (c[2] * 255.0).floor();
+        }
+        let tex = ScreenTexture("screen " + index.to_s(), color);
+        w.screens.push(tex);
+        w.textures.push(tex);
+
+        let su = SCREEN_W.to_f() / (u1 - u0);
+        let sv = SCREEN_SHOWN.to_f() / (y1 - y0);
+        p.tex = tex;
+        p.light = NUM_LEVELS - 1;
+        p.flow = false;
+        p.ux = rx * su; p.uy = 0.0; p.uz = rz * su; p.ou = 0.0 - u0 * su;
+        p.vx = 0.0; p.vy = 0.0 - sv; p.vz = 0.0; p.ov = y1 * sv;
+        add_brush(w, planes);
+
+        let message = ent.has("message") ? "\n".join(ent["message"].split("\\n")) : "";
+        let speed = valve_num(ent, "speed", 40.0);
+        if (speed <= 0.0) valve_error(li, cls + " with a speed that is not above 0");
+        w.terminal_specs.push(TerminalSpec(index, message, speed, cx / n.to_f(), (y0 + y1) * 0.5, cz / n.to_f(),
+            p.nx, p.nz, (u1 - u0) * 0.5, (y1 - y0) * 0.5));
         return;
     }
 

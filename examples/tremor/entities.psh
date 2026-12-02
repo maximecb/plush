@@ -10,6 +10,7 @@ from ./physics import move_body, brush_top, brush_hits, is_lava, ray_brushes, co
 from ./models import get_model, add_model, box_model, slab_model, blob_model, models;
 from ./world import load_texture, box_brush, set_box_brush_y, valve_words, parse_num, TEX_DIR, TEXELS_PER_METER, UNITS_PER_METER;
 from ./lighting import light_level_at, light_level_facing, occluded, SHADE_MAX;
+from ./screen import SCREEN_COLS, SCREEN_ROWS, OP_CLEAR, OP_CHAR, OP_CURSOR, OP_SCROLL;
 
 // --- Player ---
 
@@ -232,6 +233,41 @@ fun pickup_prop(x, y, z, yaw, model, height, spin, item, amount) {
     p.pickup = item;
     p.amount = amount;
     p.radius = p.radius.max(PICKUP_RADIUS);
+    return p;
+}
+
+// The light a prop on a wall is shaded by. The level it is lit at is already the
+// one on a surface facing the way it does.
+let WALL_PROP_LIGHT = [0.75, 0.25, 0.0, 1.0, 0.0];
+
+// A model the map names, only there to be seen. `light_out` says how far in
+// front of it to take its light, for one on a wall, whose origin can be behind
+// something such as the screen of a terminal.
+fun placed_prop(spec) {
+    if (!spec.keys.has("model")) {
+        $println("prop with no model");
+        $exit(1);
+    }
+    let name = spec.keys["model"];
+    let model = get_model(name);
+    let k = 1.0 / UNITS_PER_METER;
+    let height = spec.num("height", (model.max_y - model.min_y) * UNITS_PER_METER) * k;
+    let spin = spec.num("spin", 0.0) * PI / 180.0;
+    let anim = spec.num("anim", 0.0 - 1.0).floor();
+    if (anim >= model.clips.len) {
+        $println("prop with model " + name + " has no animation " + anim.to_s());
+        $exit(1);
+    }
+
+    let p = Prop(spec.x, spec.y, spec.z, spec.yaw, name, height, anim, spin);
+    let out = spec.num("light_out", 0.0) * k;
+    if (out > 0.0) {
+        let nx = spec.yaw.sin(); let nz = spec.yaw.cos();
+        p.light = light_level_facing(spec.x + nx * out, spec.y + height * 0.5, spec.z + nz * out, nx, 0.0, nz);
+        p.model_light = WALL_PROP_LIGHT;
+        p.fixed_light = true;
+        p.lit = true;
+    }
     return p;
 }
 
@@ -1142,6 +1178,8 @@ fun spawn_entity(spec) {
     if (k == "relic") return Relic(x, y, z, yaw);
     if (k == "portal") return Portal(spec);
     if (k == "keycard") return pickup_prop(x, y, z, yaw, "keycard", 0.375, 1.5, "keycard", 1);
+
+    if (k == "prop") return placed_prop(spec);
 
     // Figures, playing their idle animation
     if (k == "anime_girl") return Prop(x, y, z, yaw, "anime_girl", 1.7, 0, 0.0);
@@ -3820,6 +3858,197 @@ fun clear_level() {
     sound_events.resize(0, nil);
 }
 
+// --- Terminals ---
+//
+// A terminal types its message out, a line at a time, and then blinks its
+// cursor. It only does so while the player can see its screen, so a screen out
+// of sight costs the render actors nothing: nothing about it changes. What
+// changes is handed to the renderer, which passes it on to every render actor.
+
+// How fast lines typed at the prompt, which start with ">", go in characters
+// per second, as against the terminal's own speed for its replies. How long it
+// waits before it starts and at the end of each line, and how fast the cursor
+// blinks, in seconds.
+let PROMPT_SPEED = 11.0;
+let TYPE_START = 0.6;
+let LINE_PAUSE = 0.25;
+let PROMPT_PAUSE = 0.7;
+let BLINK_TIME = 0.5;
+
+// How far off a screen can be read, in meters, and how far round from where
+// the eye looks it can still be seen, as a cosine, a little wider than the view
+let SCREEN_RANGE = 25.0;
+let SCREEN_VIEW_COS = 0.4;
+
+// How often to look again for anything between the eye and a screen, in
+// seconds
+let SCREEN_LOOK_TIME = 0.1;
+
+// The terminals of the level
+let terminals = [];
+
+// Break a message up into lines that fit the screen, at its line breaks and
+// between words, and through a word too long for a line
+fun wrap_lines(text) {
+    let lines = [];
+    let parts = text.split("\n");
+    for (let var i = 0; i < parts.len; ++i) {
+        let words = parts[i].split(" ");
+        let var line = "";
+        for (let var k = 0; k < words.len; ++k) {
+            let var word = words[k];
+            let sep = (k == 0) ? "" : " ";
+            if (line.len + sep.len + word.len <= SCREEN_COLS) {
+                line = line + sep + word;
+                continue;
+            }
+            lines.push(line);
+            while (word.len > SCREEN_COLS) {
+                lines.push(word.slice(0, SCREEN_COLS));
+                word = word.slice(SCREEN_COLS, word.len);
+            }
+            line = word;
+        }
+        lines.push(line);
+    }
+    return lines;
+}
+
+class Terminal {
+    init(self, spec) {
+        self.spec = spec;
+        self.screen = spec.screen;
+        self.lines = wrap_lines(spec.message);
+        self.reset();
+    }
+
+    // Blank, and waiting to be seen to start typing
+    reset(self) {
+        self.ops = [[self.screen, OP_CLEAR]];
+        self.line = 0;
+        self.col = 0;
+        self.row = 0;
+        self.wait = TYPE_START;
+        self.carry = 0.0;
+        self.cursor_on = false;
+        self.blink = 0.0;
+        self.seen = false;
+        self.look_wait = 0.0;
+    }
+
+    cursor(self, on) {
+        if (on == self.cursor_on) return;
+        // Past the end of a full line, it has nowhere to go
+        if (on && self.col >= SCREEN_COLS) return;
+        self.cursor_on = on;
+        self.ops.push([self.screen, OP_CURSOR, self.col, self.row, on]);
+    }
+
+    // Down to the next line, moving everything up once the screen is full
+    new_line(self) {
+        self.cursor(false);
+        self.col = 0;
+        if (self.row + 1 < SCREEN_ROWS) {
+            self.row = self.row + 1;
+        } else {
+            self.ops.push([self.screen, OP_SCROLL]);
+        }
+    }
+
+    // Type on for dt seconds
+    type(self, dt) {
+        if (self.line >= self.lines.len) {
+            self.blink = self.blink + dt;
+            if (self.blink >= BLINK_TIME) {
+                self.blink = self.blink - BLINK_TIME;
+                self.cursor(!self.cursor_on);
+            }
+            return;
+        }
+
+        self.wait = self.wait - dt;
+        if (self.wait > 0.0) {
+            self.cursor(true);
+            return;
+        }
+
+        let text = self.lines[self.line];
+        let prompt = text.len > 0 && text.char_at(0) == ">";
+        let speed = prompt ? PROMPT_SPEED : self.spec.speed;
+        self.carry = self.carry + dt * speed;
+        while (self.carry >= 1.0) {
+            self.carry = self.carry - 1.0;
+            if (self.col < text.len) {
+                self.cursor_on = false;
+                self.ops.push([self.screen, OP_CHAR, self.col, self.row, text.char_at(self.col)]);
+                self.col = self.col + 1;
+                continue;
+            }
+
+            // The end of the line. The last one stays, with the cursor after it.
+            self.line = self.line + 1;
+            if (self.line >= self.lines.len) break;
+            self.new_line();
+            self.carry = 0.0;
+            let next = self.lines[self.line];
+            self.wait = (next.len > 0 && next.char_at(0) == ">") ? PROMPT_PAUSE : LINE_PAUSE;
+            break;
+        }
+        self.cursor(true);
+    }
+
+    // Can the eye at (ex, ey, ez), looking along (fx, fy, fz), see the screen?
+    // Something in the way is only looked for now and then.
+    in_view(self, dt, ex, ey, ez, fx, fy, fz) {
+        let s = self.spec;
+        if ((ex - s.x) * s.nx + (ez - s.z) * s.nz <= 0.0) return false;
+        let dx = s.x - ex; let dy = s.y - ey; let dz = s.z - ez;
+        let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+        if (dist > SCREEN_RANGE) return false;
+        let size = s.hw.max(s.hh);
+        if (dist > size && (dx * fx + dy * fy + dz * fz) / dist < SCREEN_VIEW_COS - size / dist) return false;
+
+        self.look_wait = self.look_wait - dt;
+        if (self.look_wait > 0.0) return self.seen;
+        self.look_wait = SCREEN_LOOK_TIME;
+
+        // Its middle or any corner, a little out from the glass
+        let ox = s.nx * 0.05; let oz = s.nz * 0.05;
+        let rx = 0.0 - s.nz; let rz = s.nx;
+        self.seen = false;
+        for (let var i = 0; i < 5 && !self.seen; ++i) {
+            let var a = 0.0; let var b = 0.0;
+            if (i > 0) {
+                a = ((i & 1) == 1 ? 0.9 : -0.9) * s.hw;
+                b = (i > 2 ? 0.9 : -0.9) * s.hh;
+            }
+            if (!occluded(ex, ey, ez, s.x + ox + rx * a, s.y + b, s.z + oz + rz * a)) self.seen = true;
+        }
+        return self.seen;
+    }
+}
+
+fun make_terminals(w) {
+    terminals.resize(0, nil);
+    for (let var i = 0; i < w.terminal_specs.len; ++i) terminals.push(Terminal(w.terminal_specs[i]));
+}
+
+// Type on every terminal the eye can see, and hand back what changed on their
+// screens, or nil for nothing
+fun update_terminals(dt, ex, ey, ez, fx, fy, fz) {
+    let var ops = nil;
+    for (let var i = 0; i < terminals.len; ++i) {
+        let t = terminals[i];
+        if (!t.in_view(dt, ex, ey, ez, fx, fy, fz)) continue;
+        t.type(dt);
+        if (t.ops.len == 0) continue;
+        if (ops == nil) ops = [];
+        for (let var k = 0; k < t.ops.len; ++k) ops.push(t.ops[k]);
+        t.ops.resize(0, nil);
+    }
+    return ops;
+}
+
 // Start the level over: the player back at the start with nothing, and every
 // entity as the map placed it. Doors are shut again and elevators sent back
 // up rather than made anew, since each has a model the render actors were
@@ -3836,6 +4065,7 @@ fun restart_level(w, player, list) {
     clear_level();
 
     player.restart();
+    for (let var i = 0; i < terminals.len; ++i) terminals[i].reset();
     spawn_placed(w, player, list);
     for (let var i = 0; i < doors.len; ++i) list.push(doors[i]);
     build_hazards(w);

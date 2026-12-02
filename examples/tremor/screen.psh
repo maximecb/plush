@@ -1,0 +1,117 @@
+// The screens of computer terminals: textures that text is typed into while
+// the game runs, one character cell at a time.
+//
+// Every render actor holds its own copy of each screen, as it does of every
+// texture, so the main actor works out what changes and sends the same list
+// of changes to all of them. Each applies the list to its copy before it
+// draws the frame. A change is [screen, kind, column, row, character], where
+// the kinds are those below.
+
+from pixelfont import PixelFont;
+
+// The texture, and the part of it a screen shows, 4:3
+let SCREEN_W = 256;
+let SCREEN_H = 256;
+let SCREEN_SHOWN = 192;
+
+// Character cells, in texels, and the grid of them, with a margin around it
+let CELL_W = 7;
+let CELL_H = 12;
+let SCREEN_COLS = 35;
+let SCREEN_ROWS = 15;
+let MARGIN_X = (SCREEN_W - SCREEN_COLS * CELL_W).idiv(2);
+let MARGIN_Y = (SCREEN_SHOWN - SCREEN_ROWS * CELL_H).idiv(2);
+
+// The dark of the glass, a little darker on every other line like the
+// scanlines of a tube, and how much text is dimmed on those lines, in 256ths
+let SCREEN_BG = 0xFF_06_14_0B;
+let SCREEN_BG_DIM = 0xFF_03_0C_06;
+let SCANLINE_DIM = 190;
+
+let OP_CLEAR = 0;
+let OP_CHAR = 1;
+let OP_CURSOR = 2;
+let OP_SCROLL = 3;
+
+// A screen's texture, which faces sample like any other
+class ScreenTexture {
+    init(self, name, color) {
+        self.name = name;
+        self.width = SCREEN_W;
+        self.height = SCREEN_H;
+        self.base = ByteArray.with_size(SCREEN_W * SCREEN_H * 4);
+
+        // The colour of its text, and that colour on a dim line
+        self.color = color;
+        self.color_dim = dim_color(color, SCANLINE_DIM);
+        screen_clear(self);
+    }
+}
+
+fun dim_color(c, k) {
+    let r = (((c >> 16) & 255) * k) >> 8;
+    let g = (((c >> 8) & 255) * k) >> 8;
+    let b = ((c & 255) * k) >> 8;
+    return 0xFF_00_00_00 | (r << 16) | (g << 8) | b;
+}
+
+// Only the shapes of the glyphs are used, as runs of lit pixels
+let font = PixelFont(1, 0xFF_FF_FF_FF, nil);
+
+fun fill_rows(t, x, y, w, h, color, color_dim) {
+    let bytes = t.base;
+    for (let var py = y; py < y + h; ++py) {
+        bytes.fill_u32(py * SCREEN_W + x, w, (py & 1) == 0 ? color : color_dim);
+    }
+}
+
+fun screen_clear(t) {
+    fill_rows(t, 0, 0, SCREEN_W, SCREEN_H, SCREEN_BG, SCREEN_BG_DIM);
+}
+
+// A character in a cell, over the glass. A space, or nil, leaves it empty.
+fun screen_char(t, col, row, ch) {
+    let x = MARGIN_X + col * CELL_W;
+    let y = MARGIN_Y + row * CELL_H;
+    fill_rows(t, x, y, CELL_W, CELL_H, SCREEN_BG, SCREEN_BG_DIM);
+    if (ch == nil || ch == " ") return;
+
+    let bytes = t.base;
+    let runs = font.glyph(ch);
+    for (let var i = 0; i < runs.len; i += 3) {
+        let py = y + runs[i];
+        let c = (py & 1) == 0 ? t.color : t.color_dim;
+        bytes.fill_u32(py * SCREEN_W + x + runs[i + 1], runs[i + 2], c);
+    }
+}
+
+// The cursor, a solid block filling a cell, or the empty cell
+fun screen_cursor(t, col, row, on) {
+    if (!on) {
+        screen_char(t, col, row, nil);
+        return;
+    }
+    fill_rows(t, MARGIN_X + col * CELL_W, MARGIN_Y + row * CELL_H, CELL_W - 1, CELL_H - 1, t.color, t.color_dim);
+}
+
+// Move every line up by one, leaving the last empty
+fun screen_scroll(t) {
+    let bytes = t.base;
+    let row_bytes = SCREEN_W * 4;
+    for (let var y = MARGIN_Y; y < MARGIN_Y + (SCREEN_ROWS - 1) * CELL_H; ++y) {
+        bytes.memcpy(y * row_bytes, bytes, (y + CELL_H) * row_bytes, row_bytes);
+    }
+    fill_rows(t, 0, MARGIN_Y + (SCREEN_ROWS - 1) * CELL_H, SCREEN_W, CELL_H, SCREEN_BG, SCREEN_BG_DIM);
+}
+
+fun apply_screen_ops(screens, ops) {
+    for (let var i = 0; i < ops.len; ++i) {
+        let op = ops[i];
+        let t = screens[op[0]];
+        let kind = op[1];
+        if (kind == OP_CHAR) screen_char(t, op[2], op[3], op[4]);
+        else if (kind == OP_CURSOR) screen_cursor(t, op[2], op[3], op[4]);
+        else if (kind == OP_SCROLL) screen_scroll(t);
+        else screen_clear(t);
+    }
+}

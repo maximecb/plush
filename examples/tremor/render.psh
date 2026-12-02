@@ -38,6 +38,7 @@ from random import Xoshiro128;
 from ./config import FRAME_WIDTH, FRAME_HEIGHT;
 from ./world import LAVA_GRID, SWELL_MAX;
 from ./models import models, Projection, Light;
+from ./screen import apply_screen_ops;
 
 // Projection. FOCAL is half the frame width over the tangent of half the
 // horizontal field of view, so this is a 90 degree view.
@@ -3627,6 +3628,26 @@ fun set_scene(root, moon_dir) {
     moon_x = moon_dir[0]; moon_y = moon_dir[1]; moon_z = moon_dir[2];
 }
 
+// The screens of the level's terminals, and what has changed on them since the
+// last frame, or nil for nothing. Every render actor is sent the changes to
+// make to its own copy.
+let var screens = [];
+let var screen_ops = nil;
+
+fun set_screens(list) {
+    screens = list;
+}
+
+fun set_screen_ops(ops) {
+    screen_ops = ops;
+}
+
+class ScreenUpdate {
+    init(self, ops) {
+        self.ops = ops;
+    }
+}
+
 class RenderBandRequest {
     init(self, frame_id, y0, y1) {
         self.frame_id = frame_id;
@@ -3684,6 +3705,10 @@ fun render_actor_loop() {
     loop {
         let msg = $actor_recv();
         if (msg == nil) return;
+        if (msg instanceof ScreenUpdate) {
+            apply_screen_ops(screens, msg.ops);
+            continue;
+        }
 
         render_y0 = msg.y0;
         render_y1 = msg.y1;
@@ -3742,6 +3767,13 @@ fun start_render_actors(num_actors) {
 fun render_frame_parallel(frame_id) {
     let num_bands = (FRAME_HEIGHT + BAND_HEIGHT - 1).idiv(BAND_HEIGHT);
     let var next_y = 0;
+
+    // Ahead of the bands, so that each actor makes them before it draws
+    if (screen_ops != nil) {
+        let update = ScreenUpdate(screen_ops);
+        for (let var i = 0; i < render_actor_ids.len; ++i) $actor_send(render_actor_ids[i], update);
+        screen_ops = nil;
+    }
 
     // Give every actor one band initially. From then on, whichever actor
     // returns first receives the next one.

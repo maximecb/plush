@@ -39,9 +39,9 @@ from ./config import FRAME_WIDTH, FRAME_HEIGHT, MAP_PATH, NUM_RENDER_ACTORS, BEN
 from ./world import load_map, build_bsp, forget_textures;
 from ./lighting import light_world, light_level_at, brushes_crossed;
 from ./render import frame_image, frame_buffer, frame_stats, pending_ui_events, BAND_HEIGHT,
-    set_scene, set_view, set_roll, set_draw_list, set_muzzle_flash, set_particles, set_glows, set_screen_tint,
+    set_scene, set_screens, set_screen_ops, set_view, set_roll, set_draw_list, set_muzzle_flash, set_particles, set_glows, set_screen_tint,
     render_frame_parallel, start_render_actors, stop_render_actors;
-from ./entities import Player, spawn_entities, restart_level, clear_level, update_portals, touch_entities, separate_bodies, apply_hazards, load_weapons, load_gibs, attack, strike, update_blood, update_auras, update_flames, update_lightning, update_gibs, sound_events,
+from ./entities import Player, spawn_entities, restart_level, clear_level, update_portals, touch_entities, separate_bodies, apply_hazards, load_weapons, load_gibs, attack, strike, update_blood, update_auras, update_flames, update_lightning, update_gibs, sound_events, terminals, make_terminals, update_terminals,
     EYE_HEIGHT, TURN_SPEED, MOUSE_SENS, PITCH_LIMIT;
 from ./models import models;
 from ./sound import start_sound, stop_sound, play_sound, play_sound_at;
@@ -77,6 +77,7 @@ fun load_level(path) {
     $println("building the BSP tree");
     let bsp = build_bsp(lit_faces);
     set_scene(bsp.root, world.moon_dir);
+    set_screens(world.screens);
     let main_mem_bytes = $gc_mem_size();
 
     let var tex_bytes = 0;
@@ -105,6 +106,7 @@ fun spawn_level() {
     let models_start = $time_monotonic();
     player = Player(world.spawn_x, world.spawn_y - EYE_HEIGHT, world.spawn_z, world.spawn_yaw);
     entities = spawn_entities(world, player);
+    make_terminals(world);
     if (entities.len > 0) {
         $println("entities: " + entities.len.to_s() + ", with " + models.len.to_s() + " models loaded in "
             + (($time_monotonic() - models_start) * 1000).format_decimals(1) + " ms");
@@ -206,6 +208,7 @@ fun update_entities(dt, ex, ey, ez, yaw, pitch) {
     let groups = [];
     let bolts = [];
     update_flames(ex, ey, ez, fx, fy, fz, glows, groups);
+    if (terminals.len > 0) set_screen_ops(update_terminals(dt, ex, ey, ez, fx, fy, fz));
     update_lightning(ex, ey, ez, fx, fy, fz, glows, groups, bolts);
     set_particles(parts);
     set_glows(glows, groups, bolts);

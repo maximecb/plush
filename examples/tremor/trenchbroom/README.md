@@ -50,9 +50,22 @@ Tremor maps are in the Valve 220 format that TrenchBroom writes.
   `trigger` texture. `\n` in the message starts a new line. It stays up for
   `time` seconds before it fades (8 by default, or longer for a long message),
   and comes up `delay` seconds after the player comes in.
+- `func_terminal` is the screen of a computer terminal: a solid brush whose one
+  textured face, upright, shows its `message` being typed out, a line at a
+  time, and then a blinking cursor. Its other faces take `skip`. Give the
+  screen the `screen` texture, which stands in for it in the editor; the game
+  fits the text to the face, 35 columns by 15 rows, so it should be 4:3. It
+  only types while the player can see it.
 - `lightning` arcs from its origin to the `info_target` whose `targetname`
   its `target` names. TrenchBroom draws a line between the two. `duty` below
   1 makes it strike now and then rather than crackle without a break.
+- `prop` shows the `model` it names, a .glb file in `models/`, at its own size
+  unless `height` gives another. It is not solid. One on a wall needs
+  `light_out`, say 20 units, so that it takes its light from the room.
+- `wall_terminal` is a prop 52 units wide and 50 tall, for a wall. Its origin is
+  6 units out from the wall. Its screen is a `func_terminal` brush 40 x 30
+  units and 1 thick, from 14 units above the origin and 7 units out from the
+  wall.
 - `info_player_start` stands the player at its origin. Entities stand with
   their base at their origin, and `angle` gives their facing in degrees.
   The `sword` stands point down with its tip at its origin instead, and

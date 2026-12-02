@@ -46,6 +46,13 @@
     ]
 ]
 
+@SolidClass = func_terminal : "Screen of a computer terminal, which types out its message once the player can see it and then blinks its cursor. Its one textured face, upright, is the screen: give the others skip. The screen shows 35 columns and 15 rows, at 4:3, whatever its size. It is solid. A wall_terminal prop fits around it."
+[
+    message(string) : "What it types, with \n for a new line. Long lines are wrapped. Lines that start with > are typed slowly, as at a prompt"
+    speed(float) : "How fast it types its replies, in characters per second" : "40"
+    _color(color255) : "Color of its text" : "112 255 150"
+]
+
 @SolidClass = trigger_once : "Area that shows the player a message the first time they are in it. It is neither seen nor solid. Each brush counts as the box around it."
 [
     message(string) : "The message, with \n for a new line. Long lines are wrapped"
@@ -125,6 +132,16 @@
 @PointClass size(-16 -16 0, 16 16 68) color(255 128 0) = anime_girl : "Figure playing its idle animation"
 [
     angle(integer) : "Facing, in degrees" : 0
+]
+
+@PointClass size(-16 -16 0, 16 16 32) color(200 200 200) = prop : "Model that is only there to be seen. The origin is the middle of its base. It is not solid."
+[
+    angle(integer) : "Facing, in degrees" : 0
+    model(string) : "Its model, the name of a .glb file in models/, such as wall_terminal"
+    height(float) : "How tall it is, in units. By default, as tall as it was made"
+    spin(float) : "How fast it turns, in degrees per second" : "0"
+    anim(integer) : "Number of the animation it plays, -1 for none" : -1
+    light_out(float) : "How far in front of it to take its light, in units, for one on a wall. By default, it is lit where it stands"
 ]
 
 @PointClass size(-16 -16 0, 16 16 24) color(255 255 255) = relic : "Skull hanging in the air at full brightness, with a white aura. Taking it ends the game. It hangs with its base at the origin."

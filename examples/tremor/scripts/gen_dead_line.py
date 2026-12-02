@@ -496,9 +496,11 @@ bench(-26.4,0,17.0,-23.2,17.7);bench(-21.2,0,25.2,-17.8,25.9);bench(-27.0,0,7.3,
 # Ticket counter, with boards over it
 m.box(-35.9,0,8.8,-34.4,1.1,15.2,'wood_planks_dark',top='marble_white');m.box(-36,3.0,8.8,-34.4,3.4,15.2,MD)
 for z in (9.6,12.0,14.4): m.box(-34.6,1.1,z-.1,-34.4,3.0,z+.1,MD)
-b=m.brush_ent([('classname','func_brush'),('light','11')])
-for z in (10.0,12.2): m.box(-35.95,1.6,z,-35.9,2.6,z+1.6,fit('computer_screen'),b)
-m.box(-35.8,0,16.4,-34.8,2.0,18.0,fit('crate_metal'))
+m.box(-35.8,0,19.6,-34.8,2.0,21.2,fit('crate_metal'))
+# A terminal on the wall by the counter
+m.ent('prop',-35.85,.9,16.8,angle='0',model='wall_terminal',light_out='20')
+b=m.brush_ent([('classname','func_terminal'),('message','LINE 4 SIGNAL CONTROL  v2.07\\n(C) CITY TRANSIT AUTHORITY\\n\\n> status\\nTRACK POWER ......... OFFLINE\\nSIGNALS ............. OFFLINE\\nSEISMIC ARRAY ....... 9.1 ??\\nSTAFF ON SITE ....... 0\\n\\n> where is everyone\\nCOMMAND NOT RECOGNIZED\\n\\n> help\\nDO NOT GO INTO THE EAST TUNNEL.\\nIT IS LISTENING.\\n\\n> ')])
+m.box(-35.825,1.25,16.3,-35.8,2.0,17.3,SK,b,e='screen')
 m.ent('claw_cyborg',-24,0,11,angle='0');m.ent('spider',-20,0,24,angle='0');
 m.ent('health_kit',-17.6,0,26.8,angle='0');m.ent('shotgun_ammo',-18,0,8,angle='0')
 # Railing around the stairs
