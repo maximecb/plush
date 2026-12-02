@@ -858,7 +858,7 @@ fun valve_entity(w, li, ent, brushes) {
         add_brush(w, planes);
 
         let message = ent.has("message") ? "\n".join(ent["message"].split("\\n")) : "";
-        let speed = valve_num(ent, "speed", 40.0);
+        let speed = valve_num(ent, "speed", 25.0);
         if (speed <= 0.0) valve_error(li, cls + " with a speed that is not above 0");
         let repeat = valve_num(ent, "repeat", 0.0) != 0.0;
         w.terminal_specs.push(TerminalSpec(index, message, speed, repeat, cx / n.to_f(), (y0 + y1) * 0.5, cz / n.to_f(),

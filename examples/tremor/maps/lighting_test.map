@@ -632,7 +632,8 @@
 {
 "classname" "func_terminal"
 "_color" "255 70 60"
-"message" "Well well well. Didn't expect you to come here.\nThis map is not documented anywhere, you know?\n\n> who are you\nI am the lighting test. I test lighting. Mostly I stand here and get lit.\n\n> sounds boring\nRed light, all day, every day. You try it.\n\n> any secrets?\nThe green room thinks it is better than me. It is not.\n\n> bye\nMind the shadows on your way out. They took me ages.\n\n> "
+"speed" "25"
+"message" "Well well well. Didn't expect you to come here. This map is not documented anywhere, you know?\n\n> who are you\nI am the lighting test. I test lighting. Mostly I stand here and get lit.\n\n> sounds boring\nRed light, all day, every day. You try it.\n\n> "
 {
 ( -553 -360 49 ) ( -553 -320 49 ) ( -553 -360 79 ) skip [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
 ( -553 -360 49 ) ( -552 -360 49 ) ( -553 -320 49 ) skip [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1

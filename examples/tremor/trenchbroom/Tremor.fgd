@@ -49,7 +49,7 @@
 @SolidClass = func_terminal : "Screen of a computer terminal, which types out its message once the player can see it and then blinks its cursor. Its one textured face, upright, is the screen: give the others skip. The screen shows 35 columns and 15 rows, at 4:3, whatever its size. It is solid. A wall_terminal prop fits around it."
 [
     message(string) : "What it types, with \n for a new line. Long lines are wrapped. Lines that start with > are typed slowly, as at a prompt"
-    speed(float) : "How fast it types its replies, in characters per second" : "40"
+    speed(float) : "How fast it types its replies, in characters per second" : "25"
     repeat(choices) : "Whether it starts its message over on the next line once it is done, for good" : 0 =
     [
         0 : "No"
