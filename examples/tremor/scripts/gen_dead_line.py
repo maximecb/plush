@@ -558,7 +558,7 @@ for x in (-36.8,-25.6,-19.2,-12.8,12.8): m.box(x-.3,-5.2,31.8,x+.3,-1.9,32.4,C)
 for x in (-38.4,-31.2,-23,-16,15.2):
     ceil_lamp(x if x>-38 else -36.0,-1.9,30.6,w=1.8,d=.6,br=.5,rad=8.5,col=WHT)
 bench(-24.4,-5.2,28.9,-21.2,29.6);bench(-18,-5.2,28.9,-14.8,29.6)
-crate(16.2,-5.2,29.6,1.6,'crate_wood');crate(14.8,-5.2,29.2,.8,'crate_01')
+crate(14.6,-5.2,29.6,1.6,'crate_wood');crate(13.2,-5.2,29.2,.8,'crate_01')
 # The street's bridge
 m.box(-6.4,-1.4,28.8,6.4,-.2,47.9,C,top=ASP)
 for x in (-6.4,-2.1,2.1,6.0) : m.box(x if x<6 else 6.0,-2.0,28.8,(x if x<6 else 6.0)+.4,-1.4,47.6,C)
@@ -599,6 +599,11 @@ fire_barrel(25,-6.4,31.6,.7);crate(29,-6.4,30.2,1.6);barrel(31,-6.4,30.2,'metal_
 m.ent('claw_cyborg',-6,-6.4,35,angle='180');m.ent('claw_cyborg',28,-5.95,37.6,angle='180');m.ent('spider',10,-6.4,44.8,angle='180');m.ent('spider',0,-5.2,31,angle='180')
 m.ent('health_kit',-39.4,-5.2,30.4,angle='0');m.ent('shotgun_ammo',-40,-5.2,32,angle='0');
 m.ent('shotgun_ammo',-40,-6.4,46.4,angle='0');m.ent('armor_shard',-38,-6.4,46.6,angle='0')
+
+# A terminal on the wall near the end of the platform, that has lost its mind
+m.ent('prop',10.6,-4.3,28.95,angle='90',model='wall_terminal',light_out='20')
+b=m.brush_ent([('classname','func_terminal'),('message','KILL YOU'),('repeat','1'),('speed','14'),('_color','255 40 30')])
+m.box(10.1,-3.95,28.975,11.1,-3.2,29.0,SK,b,n='screen')
 
 # --- tunnel ---
 m.group('East tunnel','x 44.8..80, z 35.2..44.8, y -6.4..-0.4')

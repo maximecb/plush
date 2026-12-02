@@ -22,10 +22,11 @@ let SCREEN_ROWS = 15;
 let MARGIN_X = (SCREEN_W - SCREEN_COLS * CELL_W).idiv(2);
 let MARGIN_Y = (SCREEN_SHOWN - SCREEN_ROWS * CELL_H).idiv(2);
 
-// The dark of the glass, a little darker on every other line like the
-// scanlines of a tube, and how much text is dimmed on those lines, in 256ths
-let SCREEN_BG = 0xFF_06_14_0B;
-let SCREEN_BG_DIM = 0xFF_03_0C_06;
+// How much the glass is lit by the colour of the text, a little less on every
+// other line like the scanlines of a tube, and how much text is dimmed on those
+// lines, in 256ths
+let GLASS_LIT = 20;
+let GLASS_LIT_DIM = 11;
 let SCANLINE_DIM = 190;
 
 let OP_CLEAR = 0;
@@ -44,6 +45,8 @@ class ScreenTexture {
         // The colour of its text, and that colour on a dim line
         self.color = color;
         self.color_dim = dim_color(color, SCANLINE_DIM);
+        self.bg = dim_color(color, GLASS_LIT);
+        self.bg_dim = dim_color(color, GLASS_LIT_DIM);
         screen_clear(self);
     }
 }
@@ -66,14 +69,14 @@ fun fill_rows(t, x, y, w, h, color, color_dim) {
 }
 
 fun screen_clear(t) {
-    fill_rows(t, 0, 0, SCREEN_W, SCREEN_H, SCREEN_BG, SCREEN_BG_DIM);
+    fill_rows(t, 0, 0, SCREEN_W, SCREEN_H, t.bg, t.bg_dim);
 }
 
 // A character in a cell, over the glass. A space, or nil, leaves it empty.
 fun screen_char(t, col, row, ch) {
     let x = MARGIN_X + col * CELL_W;
     let y = MARGIN_Y + row * CELL_H;
-    fill_rows(t, x, y, CELL_W, CELL_H, SCREEN_BG, SCREEN_BG_DIM);
+    fill_rows(t, x, y, CELL_W, CELL_H, t.bg, t.bg_dim);
     if (ch == nil || ch == " ") return;
 
     let bytes = t.base;
@@ -101,7 +104,7 @@ fun screen_scroll(t) {
     for (let var y = MARGIN_Y; y < MARGIN_Y + (SCREEN_ROWS - 1) * CELL_H; ++y) {
         bytes.memcpy(y * row_bytes, bytes, (y + CELL_H) * row_bytes, row_bytes);
     }
-    fill_rows(t, 0, MARGIN_Y + (SCREEN_ROWS - 1) * CELL_H, SCREEN_W, CELL_H, SCREEN_BG, SCREEN_BG_DIM);
+    fill_rows(t, 0, MARGIN_Y + (SCREEN_ROWS - 1) * CELL_H, SCREEN_W, CELL_H, t.bg, t.bg_dim);
 }
 
 fun apply_screen_ops(screens, ops) {

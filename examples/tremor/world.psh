@@ -270,13 +270,15 @@ class TriggerSpec {
     }
 }
 
-// The text a terminal types out, how fast, and where its screen is: the middle
-// of its face, the way the face looks out, and half its width and height
+// The text a terminal types out, how fast, whether it starts over once done,
+// and where its screen is: the middle of its face, the way the face looks out,
+// and half its width and height
 class TerminalSpec {
-    init(self, screen, message, speed, x, y, z, nx, nz, hw, hh) {
+    init(self, screen, message, speed, repeat, x, y, z, nx, nz, hw, hh) {
         self.screen = screen;
         self.message = message;
         self.speed = speed;
+        self.repeat = repeat;
         self.x = x; self.y = y; self.z = z;
         self.nx = nx; self.nz = nz;
         self.hw = hw; self.hh = hh;
@@ -858,7 +860,8 @@ fun valve_entity(w, li, ent, brushes) {
         let message = ent.has("message") ? "\n".join(ent["message"].split("\\n")) : "";
         let speed = valve_num(ent, "speed", 40.0);
         if (speed <= 0.0) valve_error(li, cls + " with a speed that is not above 0");
-        w.terminal_specs.push(TerminalSpec(index, message, speed, cx / n.to_f(), (y0 + y1) * 0.5, cz / n.to_f(),
+        let repeat = valve_num(ent, "repeat", 0.0) != 0.0;
+        w.terminal_specs.push(TerminalSpec(index, message, speed, repeat, cx / n.to_f(), (y0 + y1) * 0.5, cz / n.to_f(),
             p.nx, p.nz, (u1 - u0) * 0.5, (y1 - y0) * 0.5));
         return;
     }

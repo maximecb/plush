@@ -55,7 +55,8 @@ Tremor maps are in the Valve 220 format that TrenchBroom writes.
   time, and then a blinking cursor. Its other faces take `skip`. Give the
   screen the `screen` texture, which stands in for it in the editor; the game
   fits the text to the face, 35 columns by 15 rows, so it should be 4:3. It
-  only types while the player can see it.
+  only types while the player can see it. With `repeat` set to 1, it starts
+  its message over once done, without end.
 - `lightning` arcs from its origin to the `info_target` whose `targetname`
   its `target` names. TrenchBroom draws a line between the two. `duty` below
   1 makes it strike now and then rather than crackle without a break.

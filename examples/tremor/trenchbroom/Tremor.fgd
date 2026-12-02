@@ -50,6 +50,11 @@
 [
     message(string) : "What it types, with \n for a new line. Long lines are wrapped. Lines that start with > are typed slowly, as at a prompt"
     speed(float) : "How fast it types its replies, in characters per second" : "40"
+    repeat(choices) : "Whether it starts its message over on the next line once it is done, for good" : 0 =
+    [
+        0 : "No"
+        1 : "Yes"
+    ]
     _color(color255) : "Color of its text" : "112 255 150"
 ]
 

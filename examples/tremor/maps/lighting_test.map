@@ -619,3 +619,26 @@
 "_color" "255 255 255"
 "_tb_group" "3"
 }
+
+// A terminal on the west wall of the red office, between the two desks, that
+// talks to whoever finds it
+{
+"classname" "prop"
+"origin" "-554 -340 35"
+"angle" "0"
+"model" "wall_terminal"
+"light_out" "20"
+}
+{
+"classname" "func_terminal"
+"_color" "255 70 60"
+"message" "Well well well. Didn't expect you to come here.\nThis map is not documented anywhere, you know?\n\n> who are you\nI am the lighting test. I test lighting. Mostly I stand here and get lit.\n\n> sounds boring\nRed light, all day, every day. You try it.\n\n> any secrets?\nThe green room thinks it is better than me. It is not.\n\n> bye\nMind the shadows on your way out. They took me ages.\n\n> "
+{
+( -553 -360 49 ) ( -553 -320 49 ) ( -553 -360 79 ) skip [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -553 -360 49 ) ( -552 -360 49 ) ( -553 -320 49 ) skip [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( -553 -360 49 ) ( -553 -360 79 ) ( -552 -360 49 ) skip [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -553 -320 49 ) ( -552 -320 49 ) ( -553 -320 79 ) skip [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -553 -360 79 ) ( -553 -320 79 ) ( -552 -360 79 ) skip [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( -552 -360 49 ) ( -552 -360 79 ) ( -552 -320 49 ) screen [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}

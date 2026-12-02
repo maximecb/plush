@@ -3957,6 +3957,12 @@ class Terminal {
 
     // Type on for dt seconds
     type(self, dt) {
+        // Done, one that repeats goes on to a new line and starts over
+        if (self.line >= self.lines.len && self.spec.repeat) {
+            self.line = 0;
+            self.new_line();
+            self.wait = LINE_PAUSE;
+        }
         if (self.line >= self.lines.len) {
             self.blink = self.blink + dt;
             if (self.blink >= BLINK_TIME) {
