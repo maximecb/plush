@@ -2181,6 +2181,15 @@
 "height" "1.16"
 "_tb_group" "6"
 }
+// A red stapler to the right of the atrium's front west computer
+{
+"classname" "prop"
+"origin" "233 -461 37.6"
+"angle" "205"
+"model" "stapler"
+"height" "3.5"
+"_tb_group" "6"
+}
 {
 "classname" "prop"
 "origin" "-940 -795.66 34.4"
@@ -2427,6 +2436,7 @@
 // just in front of it.
 {
 "classname" "func_terminal"
+"scanlines" "0"
 "_color" "255 255 255"
 "shown" "1"
 "message" "TODO\n- Look busy\n- Reply-all 'thanks!'\n- Meeting to plan the meetings\n- Rename Q3 losses 'learnings'\n- Steal the good stapler\n- Update CV (quietly)\n\nSkyline values work-life balance. Please balance it after 11pm."
@@ -2444,6 +2454,7 @@
 // Another, on the right-hand screen at the back of the rear east office
 {
 "classname" "func_terminal"
+"scanlines" "0"
 "_color" "255 255 255"
 "shown" "1"
 "message" "MEETING NOTES, 9:00 TO 11:30\n\n- Agreed this could be an email\n- Agreed to meet again about it\n- New KPI: number of KPIs\n- Coffee machine still broken.\n  Morale also broken. Ticket\n  for coffee machine raised.\n\nAction item: look into action items."
@@ -2461,6 +2472,7 @@
 // A crashed one in the atrium, on the east desk's back right seat
 {
 "classname" "func_terminal"
+"scanlines" "0"
 "_color" "255 255 255"
 "_bgcolor" "16 80 200"
 "shown" "1"

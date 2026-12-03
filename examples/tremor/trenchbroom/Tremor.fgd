@@ -61,6 +61,11 @@
         1 : "Yes"
     ]
     _color(color255) : "Color of its text" : "112 255 150"
+    scanlines(choices) : "Whether every other line is a little dimmer, like the scanlines of a tube" : 1 =
+    [
+        0 : "No"
+        1 : "Yes"
+    ]
     _bgcolor(color255) : "Color of its background. By default, it is dark, lit faintly by the text"
 ]
 

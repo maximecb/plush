@@ -61,7 +61,8 @@ Tremor maps are in the Valve 220 format that TrenchBroom writes.
   once done, without end. With `shown` set to 1, the message is already on
   the screen, and only the cursor after it blinks. `_color` is the colour of
   the text, and `_bgcolor` that of the screen behind it, which is otherwise
-  dark.
+  dark. Every other line is a little dimmer, like the scanlines of a tube,
+  unless `scanlines` is set to 0.
 - `lightning` arcs from its origin to the `info_target` whose `targetname`
   its `target` names. TrenchBroom draws a line between the two. `duty` below
   1 makes it strike now and then rather than crackle without a break.

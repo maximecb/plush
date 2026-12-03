@@ -852,7 +852,8 @@ fun valve_entity(w, li, ent, brushes) {
             bg = 0xFF_00_00_00 | ((b[0] * 255.0).floor() << 16) | ((b[1] * 255.0).floor() << 8) | (b[2] * 255.0).floor();
         }
         let shown = screen_shown(u1 - u0, y1 - y0);
-        let tex = ScreenTexture("screen " + index.to_s(), color, shown, bg);
+        let scanlines = valve_num(ent, "scanlines", 1.0) != 0.0;
+        let tex = ScreenTexture("screen " + index.to_s(), color, shown, bg, scanlines);
         w.screens.push(tex);
         w.textures.push(tex);
 
