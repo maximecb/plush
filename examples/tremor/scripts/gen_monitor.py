@@ -29,9 +29,8 @@ NW = 0.032                 # Half the width of the neck
 
 # How much texture each chart gets, relative to its size
 # Faces that can't be seen get next to nothing
-DENSITY = {'screen:pz': 0.7, 'btop:pz': 0.5, 'bbot:pz': 0.7, 'bside:pz': 1.0, 'panel:nz': 0.2,
-           'btop:ny': 0.5, 'bbot:py': 0.5, 'bside:px': 0.5, 'bside:nx': 0.5, 'btop:py': 0.3, 'bbot:ny': 0.3,
-           'btop:px': 0.3, 'btop:nx': 0.3, 'bbot:px': 0.3, 'bbot:nx': 0.3, 'panel:px': 0.3, 'panel:nx': 0.3, 'panel:py': 0.3, 'panel:ny': 0.3,
+DENSITY = {'front:pz': 0.7, 'lip:h': 0.4, 'lip:v': 0.4,
+           'panel:nz': 0.2, 'panel:px': 0.3, 'panel:nx': 0.3, 'panel:py': 0.3, 'panel:ny': 0.3,
            'housing:side0': 0.02, 'housing:side1': 0.4, 'housing:side2': 0.4, 'housing:side3': 0.3, 'housing:cap0': 0.4,
            'neck:side0': 0.05, 'neck:side1': 0.6, 'neck:side2': 0.3, 'neck:side3': 0.4, 'neck:cap0': 0.35,
            'base:side0': 0.02, 'base:side1': 0.5, 'base:side2': 0.45, 'base:side3': 0.3, 'base:cap0': 0.4}
@@ -45,17 +44,9 @@ def build():
     back = m.part('back', 'back')
     alu = m.part('alu', 'alu')
 
-    # The panel, open at the front, then the screen set back in it and the
-    # bezels standing around it
-    box(m, panel, 0, 'panel', 'panel', [0, (PY0 + PY1) / 2, (PZ0 + SZ) / 2], [PW, (PY1 - PY0) / 2, (SZ - PZ0) / 2], skip=('pz',))
-    box(m, panel, 0, 'panel', 'screen', [0, (SCR[1] + SCR[2]) / 2, SZ], [SCR[0], (SCR[2] - SCR[1]) / 2, 0],
-        skip=('nz', 'px', 'nx', 'py', 'ny'))
-    bz, bd = (SZ + PZ1) / 2, (PZ1 - SZ) / 2
-    box(m, panel, 0, 'panel', 'btop', [0, (SCR[2] + PY1) / 2, bz], [PW, (PY1 - SCR[2]) / 2, bd], skip=('nz',))
-    box(m, panel, 0, 'panel', 'bbot', [0, (PY0 + SCR[1]) / 2, bz], [PW, (SCR[1] - PY0) / 2, bd], skip=('nz',))
-    for x in (-(PW + SCR[0]) / 2, (PW + SCR[0]) / 2):
-        box(m, panel, 0, 'panel', 'bside', [x, (SCR[1] + SCR[2]) / 2, bz], [(PW - SCR[0]) / 2, (SCR[2] - SCR[1]) / 2, bd],
-            skip=('nz', 'py', 'ny'))
+    # The panel, open at the front
+    box(m, panel, 0, 'panel', 'panel', [0, (PY0 + PY1) / 2, (PZ0 + PZ1) / 2], [PW, (PY1 - PY0) / 2, (PZ1 - PZ0) / 2], skip=('pz',))
+    front(m, panel)
     # The housing behind it, tapering toward the back
     prism(m, back, 0, 'back', 'housing', -HW, HW,
           [(0.17, PZ0), (0.43, PZ0), (0.40, -0.042), (0.20, -0.042)])
@@ -66,6 +57,32 @@ def build():
     prism(m, alu, 0, 'alu', 'base', -0.125, 0.125,
           [(0.0, -0.15), (0.0, 0.075), (0.010, 0.065), (0.010, -0.14)])
     return m
+
+def front(m, part):
+    """The front of the panel: the bezel as a ring of four trapezoids, lips
+    down into the recess and the screen at the bottom of it. Every edge ends
+    at corners it shares with its neighbours, so no cracks open between them.
+    The bezel and screen share one chart, mapped straight on."""
+    ch = m.chart('front:pz', 2 * PW, PY1 - PY0, 'panel', part)
+    out = [0, 0, 1]
+    def fv(x, y, z): return m.vert([x, y, z], out, ch, x + PW, y - PY0, 0)
+    S, S0, S1 = SCR
+    outer = [(-PW, PY0), (PW, PY0), (PW, PY1), (-PW, PY1)]
+    inner = [(-S, S0), (S, S0), (S, S1), (-S, S1)]
+    for i in range(4):
+        j = (i + 1) % 4
+        m.quad(fv(*outer[i], PZ1), fv(*outer[j], PZ1), fv(*inner[j], PZ1), fv(*inner[i], PZ1), part, out)
+    m.quad(*[fv(x, y, SZ) for x, y in inner], part, out)
+    # The lips face into the opening: up from the bottom edge, in from the sides
+    depth = PZ1 - SZ
+    for i, n in enumerate(([0, 1, 0], [-1, 0, 0], [0, -1, 0], [1, 0, 0])):
+        j = (i + 1) % 4
+        (x0, y0), (x1, y1) = inner[i], inner[j]
+        L = abs(x1 - x0) + abs(y1 - y0)
+        lc = m.chart('lip:h' if i % 2 == 0 else 'lip:v', L, depth, 'panel', part)
+        a = m.vert([x0, y0, PZ1], n, lc, 0, 0, 0); b = m.vert([x1, y1, PZ1], n, lc, L, 0, 0)
+        c = m.vert([x1, y1, SZ], n, lc, L, depth, 0); d = m.vert([x0, y0, SZ], n, lc, 0, depth, 0)
+        m.quad(a, b, c, d, part, n)
 
 def scale_charts(m):
     for a, b in SHARED.items():
@@ -89,7 +106,7 @@ def shade(mat, cu, cv, chart, p, n, edge, ao):
     k = 0.96 + 0.06 * fbm(x * 9 + z * 7, y * 9, 3)
 
     if mat == 'panel' and n[2] > 0.9:
-        if chart == 'screen:pz':
+        if chart == 'front:pz' and z < PZ1 - 0.001:
             # The screen, off: near black glass, a little blue, with a soft
             # reflection across it and a fainter one beside it
             t = (y - SCR[1]) / (SCR[2] - SCR[1])
