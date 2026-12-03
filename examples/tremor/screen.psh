@@ -56,6 +56,7 @@ class ScreenTexture {
         self.rows = screen_rows(shown);
         self.margin_y = (shown - self.rows * CELL_H).idiv(2);
         self.base = ByteArray.with_size(SCREEN_W * SCREEN_H * 4);
+        self.cells = {};
 
         // The colour of its text, and that colour on a dim line
         self.color = color;
@@ -80,6 +81,72 @@ fun dim_color(c, k) {
 // Only the shapes of the glyphs are used, as runs of lit pixels
 let font = PixelFont(1, 0xFF_FF_FF_FF, nil);
 
+// Coverage, out of 255, of an empty pixel in the step of a diagonal stroke
+let STEP_COVERAGE = 110;
+
+// The coverage of each texel of a glyph's cell. Lit pixels are fully covered,
+// and the empty pixels in the steps of diagonal strokes partly, which smooths
+// them.
+fun glyph_mask(ch) {
+    let lit = Array.with_size(CELL_W * CELL_H, 0);
+    let runs = font.glyph(ch);
+    for (let var i = 0; i < runs.len; i += 3) {
+        for (let var k = 0; k < runs[i + 2]; ++k) lit[runs[i] * CELL_W + runs[i + 1] + k] = 255;
+    }
+
+    let mask = Array.with_size(CELL_W * CELL_H, 0);
+    for (let var y = 0; y < CELL_H; ++y) {
+        for (let var x = 0; x < CELL_W; ++x) {
+            let var c = lit[y * CELL_W + x];
+            // An empty pixel with lit neighbours on two perpendicular sides,
+            // but not between them, so inside corners stay sharp
+            for (let var d = 0; d < 4 && c == 0; ++d) {
+                let hx = (d & 1) == 0 ? x - 1 : x + 1;
+                let vy = (d & 2) == 0 ? y - 1 : y + 1;
+                if (hx < 0 || hx >= CELL_W || vy < 0 || vy >= CELL_H) continue;
+                if (lit[y * CELL_W + hx] != 0 && lit[vy * CELL_W + x] != 0 && lit[vy * CELL_W + hx] == 0) {
+                    c = STEP_COVERAGE;
+                }
+            }
+            mask[y * CELL_W + x] = c;
+        }
+    }
+    return mask;
+}
+
+// Blend from colour a to colour b by k out of 255
+fun mix_color(a, b, k) {
+    let var out = 0xFF_00_00_00;
+    for (let var shift = 0; shift < 24; shift += 8) {
+        let ca = (a >> shift) & 255;
+        let cb = (b >> shift) & 255;
+        out = out | ((ca + ((cb - ca) * k + 127).idiv(255)) << shift);
+    }
+    return out;
+}
+
+// A character's cell as it shows on a screen, its texels ready to copy, made
+// on first use. Cells are an even number of texels high, so a line of a cell
+// is always dim or always not on a given screen.
+fun screen_cell(t, ch) {
+    let cached = t.cells.get_or(ch, nil);
+    if (cached != nil) return cached;
+
+    let mask = glyph_mask(ch);
+    let cell = ByteArray.with_size(CELL_W * CELL_H * 4);
+    for (let var y = 0; y < CELL_H; ++y) {
+        let even = ((t.margin_y + y) & 1) == 0;
+        let fg = even ? t.color : t.color_dim;
+        let bg = even ? t.bg : t.bg_dim;
+        for (let var x = 0; x < CELL_W; ++x) {
+            cell.set_u32(y * CELL_W + x, mix_color(bg, fg, mask[y * CELL_W + x]));
+        }
+    }
+
+    t.cells[ch] = cell;
+    return cell;
+}
+
 fun fill_rows(t, x, y, w, h, color, color_dim) {
     let bytes = t.base;
     for (let var py = y; py < y + h; ++py) {
@@ -95,15 +162,16 @@ fun screen_clear(t) {
 fun screen_char(t, col, row, ch) {
     let x = MARGIN_X + col * CELL_W;
     let y = t.margin_y + row * CELL_H;
-    fill_rows(t, x, y, CELL_W, CELL_H, t.bg, t.bg_dim);
-    if (ch == nil || ch == " ") return;
+    if (ch == nil || ch == " ") {
+        fill_rows(t, x, y, CELL_W, CELL_H, t.bg, t.bg_dim);
+        return;
+    }
 
     let bytes = t.base;
-    let runs = font.glyph(ch);
-    for (let var i = 0; i < runs.len; i += 3) {
-        let py = y + runs[i];
-        let c = (py & 1) == 0 ? t.color : t.color_dim;
-        bytes.fill_u32(py * SCREEN_W + x + runs[i + 1], runs[i + 2], c);
+    let cell = screen_cell(t, ch);
+    let row_bytes = CELL_W * 4;
+    for (let var py = 0; py < CELL_H; ++py) {
+        bytes.memcpy(((y + py) * SCREEN_W + x) * 4, cell, py * row_bytes, row_bytes);
     }
 }
 
