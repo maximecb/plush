@@ -59,7 +59,9 @@ Tremor maps are in the Valve 220 format that TrenchBroom writes.
   monitor. It only types while the player can see it, `speed` characters per
   second (25 by default). With `repeat` set to 1, it starts its message over
   once done, without end. With `shown` set to 1, the message is already on
-  the screen, and only the cursor after it blinks.
+  the screen, and only the cursor after it blinks. `_color` is the colour of
+  the text, and `_bgcolor` that of the screen behind it, which is otherwise
+  dark.
 - `lightning` arcs from its origin to the `info_target` whose `targetname`
   its `target` names. TrenchBroom draws a line between the two. `duty` below
   1 makes it strike now and then rather than crackle without a break.

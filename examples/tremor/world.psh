@@ -846,8 +846,13 @@ fun valve_entity(w, li, ent, brushes) {
         if (ent.has("_color")) {
             color = 0xFF_00_00_00 | ((c[0] * 255.0).floor() << 16) | ((c[1] * 255.0).floor() << 8) | (c[2] * 255.0).floor();
         }
+        let var bg = nil;
+        if (ent.has("_bgcolor")) {
+            let b = valve_color(li, ent, "_bgcolor");
+            bg = 0xFF_00_00_00 | ((b[0] * 255.0).floor() << 16) | ((b[1] * 255.0).floor() << 8) | (b[2] * 255.0).floor();
+        }
         let shown = screen_shown(u1 - u0, y1 - y0);
-        let tex = ScreenTexture("screen " + index.to_s(), color, shown);
+        let tex = ScreenTexture("screen " + index.to_s(), color, shown, bg);
         w.screens.push(tex);
         w.textures.push(tex);
 

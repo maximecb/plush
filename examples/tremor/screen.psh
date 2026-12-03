@@ -37,6 +37,7 @@ fun screen_rows(shown) {
 let GLASS_LIT = 20;
 let GLASS_LIT_DIM = 11;
 let SCANLINE_DIM = 190;
+let BG_SCANLINE_DIM = 225;
 
 let OP_CLEAR = 0;
 let OP_CHAR = 1;
@@ -44,9 +45,10 @@ let OP_CURSOR = 2;
 let OP_SCROLL = 3;
 
 // A screen's texture, which faces sample like any other, showing the top
-// `shown` texels of it, in which there are `rows` rows of text
+// `shown` texels of it, in which there are `rows` rows of text. Its glass is
+// the colour bg, or lit faintly by the text if bg is nil.
 class ScreenTexture {
-    init(self, name, color, shown) {
+    init(self, name, color, shown, bg) {
         self.name = name;
         self.width = SCREEN_W;
         self.height = SCREEN_H;
@@ -57,8 +59,8 @@ class ScreenTexture {
         // The colour of its text, and that colour on a dim line
         self.color = color;
         self.color_dim = dim_color(color, SCANLINE_DIM);
-        self.bg = dim_color(color, GLASS_LIT);
-        self.bg_dim = dim_color(color, GLASS_LIT_DIM);
+        self.bg = bg == nil ? dim_color(color, GLASS_LIT) : bg;
+        self.bg_dim = bg == nil ? dim_color(color, GLASS_LIT_DIM) : dim_color(bg, BG_SCANLINE_DIM);
         screen_clear(self);
     }
 }

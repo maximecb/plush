@@ -2458,6 +2458,24 @@
 }
 }
 
+// A crashed one in the atrium, on the east desk's back right seat
+{
+"classname" "func_terminal"
+"_color" "255 255 255"
+"_bgcolor" "16 80 200"
+"shown" "1"
+"message" ":(\n\nYour PC ran into a problem and\nneeds to restart. Like the rest\nof us, it just needs a vacation.\n\n0% complete\n\nStop code: MONDAY_NOT_HANDLED\nPress any key to continue "
+"_tb_group" "6"
+{
+( 327.73 -341.15 44.25 ) ( 327.73 -341.45 61.83 ) ( 327.73 -341.45 44.25 ) skip [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 358.67 -341.45 61.83 ) ( 358.67 -341.15 44.25 ) ( 358.67 -341.45 44.25 ) skip [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 327.73 -341.45 61.83 ) ( 358.67 -341.45 44.25 ) ( 327.73 -341.45 44.25 ) screen [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 358.67 -341.15 44.25 ) ( 327.73 -341.15 61.83 ) ( 327.73 -341.15 44.25 ) skip [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 358.67 -341.45 44.25 ) ( 327.73 -341.15 44.25 ) ( 327.73 -341.45 44.25 ) skip [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 327.73 -341.15 61.83 ) ( 358.67 -341.45 61.83 ) ( 327.73 -341.45 61.83 ) skip [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+}
+}
+
 // ===========================================================================
 // The city. Every tower is one box on a long base. The near ones sit at the
 // top of the scale, where the texture comes through as it was drawn and its

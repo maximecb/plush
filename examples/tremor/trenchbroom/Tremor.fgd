@@ -61,6 +61,7 @@
         1 : "Yes"
     ]
     _color(color255) : "Color of its text" : "112 255 150"
+    _bgcolor(color255) : "Color of its background. By default, it is dark, lit faintly by the text"
 ]
 
 @SolidClass = trigger_once : "Area that shows the player a message the first time they are in it. It is neither seen nor solid. Each brush counts as the box around it."
