@@ -10,7 +10,7 @@ from ./physics import move_body, brush_top, brush_hits, is_lava, ray_brushes, co
 from ./models import get_model, add_model, box_model, slab_model, blob_model, models;
 from ./world import load_texture, box_brush, set_box_brush_y, valve_words, parse_num, TEX_DIR, TEXELS_PER_METER, UNITS_PER_METER;
 from ./lighting import light_level_at, light_level_facing, occluded, SHADE_MAX;
-from ./screen import SCREEN_COLS, SCREEN_ROWS, OP_CLEAR, OP_CHAR, OP_CURSOR, OP_SCROLL;
+from ./screen import SCREEN_COLS, OP_CLEAR, OP_CHAR, OP_CURSOR, OP_SCROLL;
 
 // --- Player ---
 
@@ -3934,6 +3934,19 @@ class Terminal {
         self.blink = 0.0;
         self.seen = false;
         self.look_wait = 0.0;
+
+        // One whose message is already up shows the last screenful of it, and
+        // only blinks its cursor after it
+        if (self.spec.shown) {
+            let first = self.lines.len > self.spec.rows ? self.lines.len - self.spec.rows : 0;
+            for (let var i = first; i < self.lines.len; ++i) {
+                let text = self.lines[i];
+                for (let var c = 0; c < text.len; ++c) self.ops.push([self.screen, OP_CHAR, c, i - first, text.char_at(c)]);
+            }
+            self.line = self.lines.len;
+            self.row = self.lines.len - 1 - first;
+            self.col = self.lines[self.lines.len - 1].len;
+        }
     }
 
     cursor(self, on) {
@@ -3948,7 +3961,7 @@ class Terminal {
     new_line(self) {
         self.cursor(false);
         self.col = 0;
-        if (self.row + 1 < SCREEN_ROWS) {
+        if (self.row + 1 < self.spec.rows) {
             self.row = self.row + 1;
         } else {
             self.ops.push([self.screen, OP_SCROLL]);

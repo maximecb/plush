@@ -9,7 +9,8 @@
 
 from pixelfont import PixelFont;
 
-// The texture, and the part of it a screen shows, 4:3
+// The texture, and the most of it a screen shows, 4:3. A wider screen shows
+// fewer rows of it, so that its texels stay square.
 let SCREEN_W = 256;
 let SCREEN_H = 256;
 let SCREEN_SHOWN = 192;
@@ -20,7 +21,15 @@ let CELL_H = 12;
 let SCREEN_COLS = 35;
 let SCREEN_ROWS = 15;
 let MARGIN_X = (SCREEN_W - SCREEN_COLS * CELL_W).idiv(2);
-let MARGIN_Y = (SCREEN_SHOWN - SCREEN_ROWS * CELL_H).idiv(2);
+
+// How many texels of the texture a screen width by height shows, and how many
+// rows of text fit in them
+fun screen_shown(width, height) {
+    return (SCREEN_W.to_f() * height / width + 0.5).floor().min(SCREEN_SHOWN).max(CELL_H * 2);
+}
+fun screen_rows(shown) {
+    return (shown - (SCREEN_SHOWN - SCREEN_ROWS * CELL_H)).idiv(CELL_H).max(1);
+}
 
 // How much the glass is lit by the colour of the text, a little less on every
 // other line like the scanlines of a tube, and how much text is dimmed on those
@@ -34,12 +43,15 @@ let OP_CHAR = 1;
 let OP_CURSOR = 2;
 let OP_SCROLL = 3;
 
-// A screen's texture, which faces sample like any other
+// A screen's texture, which faces sample like any other, showing the top
+// `shown` texels of it, in which there are `rows` rows of text
 class ScreenTexture {
-    init(self, name, color) {
+    init(self, name, color, shown) {
         self.name = name;
         self.width = SCREEN_W;
         self.height = SCREEN_H;
+        self.rows = screen_rows(shown);
+        self.margin_y = (shown - self.rows * CELL_H).idiv(2);
         self.base = ByteArray.with_size(SCREEN_W * SCREEN_H * 4);
 
         // The colour of its text, and that colour on a dim line
@@ -75,7 +87,7 @@ fun screen_clear(t) {
 // A character in a cell, over the glass. A space, or nil, leaves it empty.
 fun screen_char(t, col, row, ch) {
     let x = MARGIN_X + col * CELL_W;
-    let y = MARGIN_Y + row * CELL_H;
+    let y = t.margin_y + row * CELL_H;
     fill_rows(t, x, y, CELL_W, CELL_H, t.bg, t.bg_dim);
     if (ch == nil || ch == " ") return;
 
@@ -94,17 +106,17 @@ fun screen_cursor(t, col, row, on) {
         screen_char(t, col, row, nil);
         return;
     }
-    fill_rows(t, MARGIN_X + col * CELL_W, MARGIN_Y + row * CELL_H, CELL_W - 1, CELL_H - 1, t.color, t.color_dim);
+    fill_rows(t, MARGIN_X + col * CELL_W, t.margin_y + row * CELL_H, CELL_W - 1, CELL_H - 1, t.color, t.color_dim);
 }
 
 // Move every line up by one, leaving the last empty
 fun screen_scroll(t) {
     let bytes = t.base;
     let row_bytes = SCREEN_W * 4;
-    for (let var y = MARGIN_Y; y < MARGIN_Y + (SCREEN_ROWS - 1) * CELL_H; ++y) {
+    for (let var y = t.margin_y; y < t.margin_y + (t.rows - 1) * CELL_H; ++y) {
         bytes.memcpy(y * row_bytes, bytes, (y + CELL_H) * row_bytes, row_bytes);
     }
-    fill_rows(t, 0, MARGIN_Y + (SCREEN_ROWS - 1) * CELL_H, SCREEN_W, CELL_H, t.bg, t.bg_dim);
+    fill_rows(t, 0, t.margin_y + (t.rows - 1) * CELL_H, SCREEN_W, CELL_H, t.bg, t.bg_dim);
 }
 
 fun apply_screen_ops(screens, ops) {

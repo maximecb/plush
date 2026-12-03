@@ -7,7 +7,7 @@
 // extra: the renderer only ever sees convex polygons.
 
 from png import load_png;
-from ./screen import ScreenTexture, SCREEN_W, SCREEN_SHOWN;
+from ./screen import ScreenTexture, SCREEN_W, screen_shown;
 
 let TEX_DIR = "examples/tremor/textures/";
 
@@ -270,15 +270,17 @@ class TriggerSpec {
     }
 }
 
-// The text a terminal types out, how fast, whether it starts over once done,
-// and where its screen is: the middle of its face, the way the face looks out,
-// and half its width and height
+// The text a terminal types out on how many rows, how fast, whether it starts
+// over once done or shows it all at once, and where its screen is: the middle of its face,
+// the way the face looks out, and half its width and height
 class TerminalSpec {
-    init(self, screen, message, speed, repeat, x, y, z, nx, nz, hw, hh) {
+    init(self, screen, rows, message, speed, repeat, shown, x, y, z, nx, nz, hw, hh) {
         self.screen = screen;
+        self.rows = rows;
         self.message = message;
         self.speed = speed;
         self.repeat = repeat;
+        self.shown = shown;
         self.x = x; self.y = y; self.z = z;
         self.nx = nx; self.nz = nz;
         self.hw = hw; self.hh = hh;
@@ -844,12 +846,13 @@ fun valve_entity(w, li, ent, brushes) {
         if (ent.has("_color")) {
             color = 0xFF_00_00_00 | ((c[0] * 255.0).floor() << 16) | ((c[1] * 255.0).floor() << 8) | (c[2] * 255.0).floor();
         }
-        let tex = ScreenTexture("screen " + index.to_s(), color);
+        let shown = screen_shown(u1 - u0, y1 - y0);
+        let tex = ScreenTexture("screen " + index.to_s(), color, shown);
         w.screens.push(tex);
         w.textures.push(tex);
 
         let su = SCREEN_W.to_f() / (u1 - u0);
-        let sv = SCREEN_SHOWN.to_f() / (y1 - y0);
+        let sv = shown.to_f() / (y1 - y0);
         p.tex = tex;
         p.light = NUM_LEVELS - 1;
         p.flow = false;
@@ -861,7 +864,8 @@ fun valve_entity(w, li, ent, brushes) {
         let speed = valve_num(ent, "speed", 25.0);
         if (speed <= 0.0) valve_error(li, cls + " with a speed that is not above 0");
         let repeat = valve_num(ent, "repeat", 0.0) != 0.0;
-        w.terminal_specs.push(TerminalSpec(index, message, speed, repeat, cx / n.to_f(), (y0 + y1) * 0.5, cz / n.to_f(),
+        let already = valve_num(ent, "shown", 0.0) != 0.0;
+        w.terminal_specs.push(TerminalSpec(index, tex.rows, message, speed, repeat, already, cx / n.to_f(), (y0 + y1) * 0.5, cz / n.to_f(),
             p.nx, p.nz, (u1 - u0) * 0.5, (y1 - y0) * 0.5));
         return;
     }
