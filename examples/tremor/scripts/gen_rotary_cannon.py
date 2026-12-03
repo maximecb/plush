@@ -506,7 +506,7 @@ def shade_texel(mat, cu, cv, chart, p, n, edge, ao):
 
 # --- Baking the texture ---
 
-def bake(m, dens, place, rays=40):
+def bake(m, dens, place, rays=40, ao_shift=1):
     P = [v['p'] for v in m.verts]
     T = [(t[0], t[1], t[2]) for t in m.tris]
     grid = Grid(P, T)
@@ -573,9 +573,9 @@ def bake(m, dens, place, rays=40):
                 cu = b0 * va['cu'] + b1 * vb['cu'] + b2 * vc['cu']
                 cv = b0 * va['cv'] + b1 * vb['cv'] + b2 * vc['cv']
 
-                # Occlusion, every other texel each way, which is plenty for
-                # something this soft
-                akey = (ti, x >> 1, y >> 1)
+                # Occlusion, by default every other texel each way, which is
+                # plenty for something this soft
+                akey = (ti, x >> ao_shift, y >> ao_shift)
                 if akey not in ao_cache:
                     t1, t2 = basis(n)
                     o = add(p, mul(n, 0.0015))

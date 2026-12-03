@@ -254,7 +254,7 @@ def shade(mat, cu, cv, chart, p, n, edge, ao):
 
 # --- Writing the .glb ---
 
-def write_glb(m, dens, place, jpeg, out_path):
+def write_glb(m, dens, place, jpeg, out_path, name='cadr'):
     P = [v['p'] for v in m.verts]
     qn = [[max(-127, min(127, round(x * 127))) for x in v['n']] for v in m.verts]
     qt = []
@@ -275,13 +275,13 @@ def write_glb(m, dens, place, jpeg, out_path):
     while len(binb) % 4: binb += b'\0'
 
     gl = {
-        'asset': {'version': '2.0', 'generator': 'gen_cadr.py'},
+        'asset': {'version': '2.0', 'generator': 'gen_%s.py' % name},
         'extensionsUsed': ['KHR_mesh_quantization'], 'extensionsRequired': ['KHR_mesh_quantization'],
         'scene': 0, 'scenes': [{'nodes': [0]}],
-        'nodes': [{'name': 'cadr', 'mesh': 0}],
-        'meshes': [{'name': 'cadr', 'primitives': [{
+        'nodes': [{'name': name, 'mesh': 0}],
+        'meshes': [{'name': name, 'primitives': [{
             'attributes': {'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}, 'indices': 3, 'material': 0}]}],
-        'materials': [{'name': 'cadr', 'pbrMetallicRoughness': {
+        'materials': [{'name': name, 'pbrMetallicRoughness': {
             'baseColorTexture': {'index': 0}, 'metallicFactor': 0.0, 'roughnessFactor': 1.0}}],
         'textures': [{'source': 0, 'sampler': 0}],
         'samplers': [{'magFilter': 9728, 'minFilter': 9728}],
