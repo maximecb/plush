@@ -47,7 +47,7 @@ Plush is a dynamically typed language and supports the following data types:
 -   **Bool**: The constants `true` or `false`.
 -   **Nil**: The constant `nil` represents the absence of a value.
 -   **Array**: Ordered collections of values (e.g., `[1, 2, 3]`).
--   **ByteArray**: Raw, mutable byte buffers.
+-   **ByteArray**: Raw, mutable byte buffers (e.g., `#[\x 01 02 FF]`).
 -   **Object**: Instances of classes.
 -   **Dictionaries**: Hash maps with string keys, like JS/Python/JSON (e.g., `{a:1, b: 2}`)
 
@@ -255,6 +255,33 @@ Array elements can be accessed using the indexing operator with square brackets,
 ByteArrays can also be indexed using square brackets to read and write individual bytes.
 The length of arrays, ByteArrays and strings is accessed via the `.len` field. For strings,
 this is the length in UTF-8 bytes, not in characters.
+
+### ByteArray Literals
+
+A `ByteArray` can be written as a literal between `#[` and `]`. The contents are made of sequences,
+each introduced by a backslash command that sets how the bytes that follow are written:
+
+-   `\x`: hexadecimal bytes, two digits each, in upper or lower case, e.g. `\x 89 50 4e 47`
+-   `\b`: binary bytes, exactly eight bits each, e.g. `\b 00000001 11111111`
+-   `\a`: ASCII text, e.g. `\aHello world`
+
+Hex and binary bytes may be separated by whitespace and newlines, so a long sequence can span
+several lines. Sequences of different kinds can be mixed freely in the same literal:
+
+```plush
+let header = #[
+    \aGIF89a
+    \x 0A 00 0A 00
+    \b 10000000
+];
+```
+
+ASCII text runs until the end of the line, the `]` that closes the literal, or the next `\x` or
+`\b` command, so a new `\a` is needed on each line. Within the text, the escape sequences `\\`, `\'`, `\"`,
+`\t`, `\r`, `\n` and `\0` are supported, but tabs and non-ASCII characters are not allowed, and the text
+cannot contain a `]`, which would close the literal. Spaces right before a line break are not allowed, since editors
+often strip them. Note that spaces between the text and a comment that follows it on the same line are
+part of the text.
 
 ### Dictionaries
 
