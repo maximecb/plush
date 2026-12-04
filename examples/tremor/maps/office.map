@@ -2254,6 +2254,15 @@
 "height" "1.16"
 "_tb_group" "6"
 }
+// A can of SYNAPSE beside the keyboard of the one with the note on its screen
+{
+"classname" "prop"
+"origin" "-862 -1094 34.4"
+"angle" "70"
+"model" "soda_can"
+"height" "6"
+"_tb_group" "6"
+}
 {
 "classname" "prop"
 "origin" "-884 -795.66 34.4"
