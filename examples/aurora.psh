@@ -95,7 +95,7 @@ for (let var i = 0; i < NTHREADS; ++i) {
     let from = to;
     to += (HEIGHT.idiv(NTHREADS) + ((i < HEIGHT % NTHREADS) ? 1 : 0));
     let actor_id = $actor_spawn(|| colorizer(from, to));
-    actor_boundaries[actor_id.to_s()] = from;
+    actor_boundaries[actor_id] = from;
 }
 
 // Final image as a ByteArray
@@ -105,7 +105,7 @@ let frame_buffer = ByteArray.with_size(WIDTH * HEIGHT * 4);
 let var completed = 0;
 loop {
     let msg = $actor_recv();
-    let actor_id = msg[0].to_s();
+    let actor_id = msg[0];
     let colors = msg[1];
 
     let from = actor_boundaries[actor_id];

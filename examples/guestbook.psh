@@ -2273,13 +2273,12 @@ class App
     {
         for (let var i = 0; i < new_msgs.len; ++i) {
             let m = new_msgs[i];
-            let key = m.id.to_s();
 
-            if (self.msg_ids.has(key))
+            if (self.msg_ids.has(m.id))
                 continue;
 
             let msg = {id: m.id, username: m.username, text: m.text, time: m.time, lines: wrap(m.text, MSG_COLS)};
-            self.msg_ids[key] = true;
+            self.msg_ids[m.id] = true;
 
             let var pos = 0;
             while (pos < self.messages.len && self.messages[pos].id > m.id)

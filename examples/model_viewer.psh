@@ -1576,7 +1576,7 @@ class Model
         for (let var i = 0; i < nodes.len; ++i) {
             if (!nodes[i].has("mesh") || !nodes[i].has("skin")) continue;
             if (skin_idx < 0) skin_idx = nodes[i].skin;
-            if (nodes[i].skin == skin_idx) skinned_meshes[nodes[i].mesh.to_s()] = true;
+            if (nodes[i].skin == skin_idx) skinned_meshes[nodes[i].mesh] = true;
         }
 
         let file = GlbFile(json, bin);
@@ -1585,7 +1585,7 @@ class Model
 
         for (let var i = 0; i < meshes.len; ++i) {
             let prims = meshes[i].primitives;
-            let skinned = skinned_meshes.has(i.to_s());
+            let skinned = skinned_meshes.has(i);
             for (let var j = 0; j < prims.len; ++j) {
                 let error = file.add_primitive(mesh, path, prims[j], skinned);
                 if (error != nil) {
