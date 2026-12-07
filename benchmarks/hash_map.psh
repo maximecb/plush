@@ -1,0 +1,92 @@
+// Hash map benchmark, with integer keys and with string keys. Each kind of
+// key is timed filling fresh dicts and reading a filled one, so hashing,
+// probing and table growth all count. Mirrored by hash_map.py, which
+// prints the same lines so the two can be compared.
+//
+// Each kind of key is created only for its own phases, so that the
+// collector doesn't keep copying the other kind's keys while it runs.
+
+let num_keys = 32_000;
+let num_fills = 100;
+let num_passes = 400;
+
+// Keys are spread out rather than consecutive, as ids or hashes would be
+fun make_int_keys()
+{
+    let keys = [];
+    for (let var i = 0; i < num_keys; ++i)
+    {
+        keys.push(i * 7_919);
+    }
+    return keys;
+}
+
+fun make_str_keys()
+{
+    let keys = [];
+    for (let var i = 0; i < num_keys; ++i)
+    {
+        keys.push("key" + (i * 7_919).to_s());
+    }
+    return keys;
+}
+
+fun fill(keys)
+{
+    let d = {};
+    for (let var i = 0; i < keys.len; ++i)
+    {
+        d[keys[i]] = i;
+    }
+    return d;
+}
+
+fun time_fills(keys)
+{
+    let start = $time_monotonic();
+    for (let var f = 0; f < num_fills; ++f)
+    {
+        let d = fill(keys);
+        assert(d.len == keys.len);
+    }
+    return ($time_monotonic() - start) * 1000;
+}
+
+fun time_reads(keys)
+{
+    let d = fill(keys);
+    let start = $time_monotonic();
+    let var sum = 0;
+    for (let var p = 0; p < num_passes; ++p)
+    {
+        for (let var i = 0; i < keys.len; ++i)
+        {
+            sum = sum + d[keys[i]];
+        }
+    }
+    let ms = ($time_monotonic() - start) * 1000;
+
+    // Guard against timing a loop that isn't finding what it should
+    assert(sum == num_passes * (keys.len * (keys.len - 1)).idiv(2));
+    return ms;
+}
+
+fun report(label, ms, num_ops)
+{
+    let mops = num_ops.to_f() / (ms * 1000.0);
+    $println(label + ": " + ms.format_decimals(1) + " ms, " + mops.format_decimals(1) + " Mops/s");
+}
+
+// Times both phases for one kind of key, and returns the total
+fun run(kind, keys)
+{
+    let fill_ms = time_fills(keys);
+    let read_ms = time_reads(keys);
+    report(kind + " fill", fill_ms, num_keys * num_fills);
+    report(kind + " read", read_ms, num_keys * num_passes);
+    return fill_ms + read_ms;
+}
+
+let int_ms = run("int", make_int_keys());
+let str_ms = run("str", make_str_keys());
+report("total", int_ms + str_ms, 2 * num_keys * (num_fills + num_passes));

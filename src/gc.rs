@@ -356,15 +356,15 @@ impl<'a> Copier<'a>
                 for i in 0..hdr.size() / size_of::<TableSlot>() {
                     let slot = unsafe { &mut *slots.add(i) };
 
-                    // Empty slots have a null key and no value
-                    if slot.key.is_null() {
+                    // Empty slots have an undef key and no value
+                    if !slot.is_occupied() {
                         continue;
                     }
 
-                    let key = self.forward_str(slot.key);
-                    let val = self.forward(slot.val);
-                    slot.key = key;
-                    slot.val = val;
+                    // Keys hash by contents, so moving them leaves
+                    // every entry in the right slot
+                    slot.key = self.forward(slot.key);
+                    slot.val = self.forward(slot.val);
                 }
             }
         }
@@ -486,10 +486,11 @@ pub fn verify_heap(alloc: &Alloc)
                 let slots = p as *const TableSlot;
                 for i in 0..hdr.size() / size_of::<TableSlot>() {
                     let slot = unsafe { &*slots.add(i) };
-                    if slot.key.is_null() {
+                    if !slot.is_occupied() {
                         continue;
                     }
-                    check(alloc, slot.key as *const u8, Tag::Str);
+                    check_val(alloc, slot.key);
+                    assert!(Dict::is_valid_key(slot.key), "dict key {:?} is not a string or integer", slot.key);
                     check_val(alloc, slot.val);
                 }
             }

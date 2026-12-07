@@ -1,4 +1,5 @@
 use crate::array::Array;
+use crate::dict::Dict;
 use crate::ast::*;
 use crate::vm::Actor;
 use crate::value::*;
@@ -591,14 +592,18 @@ pub fn init_runtime(prog: &mut Program)
 pub(crate) fn dict_has(_actor: &mut Actor, d: Value, key: Value) -> HostResult
 {
     let d = unwrap_dict!(d);
-    let key = unwrap_str!(key);
+    if !Dict::is_valid_key(key) {
+        error!("{}", Dict::invalid_key_msg(key));
+    }
     Value::from(d.has(key)).into()
 }
 
 pub(crate) fn dict_get_or(_actor: &mut Actor, d: Value, key: Value, default: Value) -> HostResult
 {
     let d = unwrap_dict!(d);
-    let key = unwrap_str!(key);
+    if !Dict::is_valid_key(key) {
+        error!("{}", Dict::invalid_key_msg(key));
+    }
     d.get(key).unwrap_or(default).into()
 }
 
@@ -607,13 +612,13 @@ pub(crate) fn dict_keys(actor: &mut Actor, mut d: Value) -> HostResult
 {
     let len = unwrap_dict!(d).len();
 
-    // Only the array is allocated: its elements are the dict's own key
-    // strings, which are immutable and so can be shared
+    // Only the array is allocated: its elements are the dict's own keys,
+    // which are immutable and so can be shared
     actor.gc_check(Array::alloc_size(len), &mut [&mut d]);
 
     let array = Array::with_capacity(len, &mut actor.alloc);
     for key in d.as_dict().keys() {
-        array.as_arr().push(Value::string(key), &mut actor.alloc);
+        array.as_arr().push(key, &mut actor.alloc);
     }
 
     array.into()

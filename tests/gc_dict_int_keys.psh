@@ -1,0 +1,96 @@
+// Dicts with integer keys, boxed integer keys and string keys have to
+// survive collections and message copies. Boxed integers and strings
+// are moved by the collector, and must stay findable by value
+
+$gc_shrink_heap(8_000);
+
+// Boxed integers, too large for a fixnum
+let BIG = 1 << 62;
+
+fun fill(d, n)
+{
+    for (let var i = 0; i < n; ++i)
+    {
+        d[i] = i;
+        d[BIG + i] = 0 - i;
+        d['s' + i.to_s()] = i * 2;
+    }
+}
+
+fun check(d, n)
+{
+    assert(d.len == 3 * n);
+
+    for (let var i = 0; i < n; ++i)
+    {
+        assert(d[i] == i);
+        assert(d[BIG + i] == 0 - i);
+        assert(d['s' + i.to_s()] == i * 2);
+        assert(!d.has(i.to_s()));
+    }
+
+    assert(!d.has(n));
+    assert(!d.has(BIG + n));
+}
+
+// The dict outgrows the heap, which never shrinks below a few megabytes
+// once collected, so collections happen while its table is growing and
+// move the dict, its table and its keys
+for (let var itrs = 0; itrs < 3; ++itrs)
+{
+    let d = {};
+    fill(d, 50_000);
+    ByteArray.with_size(4_000);
+    check(d, 50_000);
+
+    // keys() shares the boxed keys, which have to survive collections
+    let keys = d.keys();
+    assert(keys.len == 150_000);
+    $gc_collect();
+    let var sum = 0;
+    for (let var i = 0; i < keys.len; ++i)
+    {
+        if (keys[i] instanceof Int64 && keys[i] >= BIG)
+            sum = sum + (keys[i] - BIG);
+    }
+    assert(sum == 1_249_975_000);
+}
+
+fun echo()
+{
+    loop {
+        let msg = $actor_recv();
+
+        if (msg == nil) {
+            break;
+        }
+
+        // Collect between taking the message and sending it back, so the
+        // copy has to survive being moved
+        $gc_collect();
+        check(msg, 300);
+        msg[0 - 1] = 'seen';
+        $actor_send($actor_parent(), msg);
+    }
+}
+
+let aid = $actor_spawn(echo);
+let d = {};
+fill(d, 300);
+
+for (let var i = 0; i < 20; ++i)
+{
+    $actor_send(aid, d);
+    $gc_collect();
+
+    let reply = $actor_recv();
+    assert(reply[0 - 1] == 'seen');
+    assert(reply.len == 901);
+
+    // The message copy must have left our own dict exactly as it was
+    assert(!d.has(0 - 1));
+    check(d, 300);
+}
+
+$actor_send(aid, nil);
+$actor_join(aid);

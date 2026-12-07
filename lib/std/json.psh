@@ -63,8 +63,8 @@
 //   }
 //
 // Values with no JSON form are an error rather than being silently
-// converted: ByteArrays, NaN and the infinities, and objects without a
-// to_json() method. A float is always written with a fraction or an
+// converted: ByteArrays, NaN and the infinities, dictionaries with integer
+// keys, and objects without a to_json() method. A float is always written with a fraction or an
 // exponent, e.g. 1.0 as "1.0", so that it reads back as a float.
 
 let TAB = 9;         // \t
@@ -725,8 +725,14 @@ fun push_json(out, val)
 
         out.push_u8(RBRACKET);
     } else if (val instanceof Dict) {
-        // Keys are sorted so that the same dict always gives the same text
+        // JSON keys are strings, and an integer key isn't converted, since
+        // the text would not read back as the same dict
         let keys = val.keys();
+        for (let var i = 0; i < keys.len; ++i) {
+            assert(keys[i] instanceof String);
+        }
+
+        // Keys are sorted so that the same dict always gives the same text
         sort_strings(keys);
 
         out.push_u8(LBRACE);

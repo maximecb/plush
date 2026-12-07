@@ -952,7 +952,7 @@ impl Actor
                     return Value::fixnum(obj.as_dict().len() as i64).into();
                 }
 
-                match obj.as_dict().get(key) {
+                match obj.as_dict().get(self.name_strs[name as usize]) {
                     Some(v) => v.into(),
                     None => HostResult::err(format!("key '{}' not found in dict", key))
                 }
@@ -1023,7 +1023,7 @@ impl Actor
             // Read after the check: the collector moves the interned
             // name along with everything else
             let key = self.name_strs[name as usize];
-            obj.as_dict().set(key.as_string() as *const Str, val, &mut self.alloc);
+            obj.as_dict().set(key, val, &mut self.alloc);
             return Value::NIL.into();
         }
 
@@ -2450,11 +2450,13 @@ impl Actor
                         }
 
                         Tag::Dict => {
-                            let key = unwrap_str!(idx, "get_index");
+                            if !Dict::is_valid_key(idx) {
+                                error!("get_index", "{}", Dict::invalid_key_msg(idx));
+                            }
 
-                            match arr.as_dict().get(key) {
+                            match arr.as_dict().get(idx) {
                                 Some(v) => v,
-                                None => error!("get_index", "key '{}' not found in dict", key)
+                                None => error!("get_index", "key {} not found in dict", Dict::key_repr(idx))
                             }
                         }
 
@@ -2497,8 +2499,8 @@ impl Actor
                         }
 
                         Tag::Dict => {
-                            if !idx.is_string() {
-                                error!("set_index", "expected string key but got {:?}", idx);
+                            if !Dict::is_valid_key(idx) {
+                                error!("set_index", "{}", Dict::invalid_key_msg(idx));
                             }
 
                             let alloc_size = arr.as_dict().will_allocate();
@@ -2507,8 +2509,7 @@ impl Actor
                                 &mut [&mut arr, &mut idx, &mut val],
                             );
 
-                            let key = idx.as_string() as *const Str;
-                            arr.as_dict().set(key, val, &mut self.alloc);
+                            arr.as_dict().set(idx, val, &mut self.alloc);
                         }
 
                         _ => error!("set_index", "expected array or dict type")
@@ -3696,10 +3697,70 @@ mod tests
     }
 
     #[test]
+    fn dict_int_keys()
+    {
+        eval_eq("let d = {}; d[3] = 7; return d[3];", Value::fixnum(7));
+        eval_eq("let d = {}; d[0] = 7; return d[0];", Value::fixnum(7));
+        eval_eq("let d = {}; d[-5] = 1; return d.has(-5);", Value::TRUE);
+        eval_eq("let d = {}; return d.has(0);", Value::FALSE);
+        eval_eq("let d = {}; d[1] = 'a'; d['1'] = 'b'; return d.len;", Value::fixnum(2));
+        eval_eq("let d = {}; d[1] = 2; d['1'] = 3; return d[1];", Value::fixnum(2));
+        eval_eq("let d = { x: 1 }; d[1] = 2; return d.x + d[1];", Value::fixnum(3));
+        eval_eq("let d = {}; d[1] = 2; return d.get_or(1, 0) + d.get_or(2, 0);", Value::fixnum(2));
+        eval_eq("let d = {}; d[5] = 1; return d.keys()[0];", Value::fixnum(5));
+
+        // Boxed integers are keys by value, whichever box they come in
+        eval_eq("let d = {}; d[1 << 62] = 9; return d[(1 << 61) * 2];", Value::fixnum(9));
+        eval_eq("let d = {}; d[1 << 62] = 9; d[(1 << 61) * 2] = 8; return d.len;", Value::fixnum(1));
+    }
+
+    #[test]
     #[should_panic]
     fn dict_missing_key()
     {
         eval("let v = {}.x;");
+    }
+
+    #[test]
+    #[should_panic]
+    fn dict_missing_int_key()
+    {
+        eval("let d = {}; d[1] = 1; let v = d[2];");
+    }
+
+    #[test]
+    #[should_panic]
+    fn dict_set_float_key()
+    {
+        eval("let d = {}; d[1.0] = 1;");
+    }
+
+    #[test]
+    #[should_panic]
+    fn dict_get_float_key()
+    {
+        eval("let d = {}; d[1] = 1; let v = d[1.0];");
+    }
+
+    #[test]
+    #[should_panic]
+    fn dict_has_float_key()
+    {
+        eval("let d = {}; d[1] = 1; let v = d.has(1.0);");
+    }
+
+    #[test]
+    #[should_panic]
+    fn dict_get_or_float_key()
+    {
+        eval("let d = {}; let v = d.get_or(1.0, 0);");
+    }
+
+    #[test]
+    #[should_panic]
+    fn dict_nil_key()
+    {
+        eval("let d = {}; d[nil] = 1;");
     }
 
     #[test]

@@ -49,7 +49,7 @@ Plush is a dynamically typed language and supports the following data types:
 -   **Array**: Ordered collections of values (e.g., `[1, 2, 3]`).
 -   **ByteArray**: Raw, mutable byte buffers (e.g., `#[\x 01 02 FF]`).
 -   **Object**: Instances of classes.
--   **Dictionaries**: Hash maps with string keys, like JS/Python/JSON (e.g., `{a:1, b: 2}`)
+-   **Dictionaries**: Hash maps with string or integer keys, with a JSON-like syntax (e.g., `{a:1, b: 2}`)
 
 ### Variables
 
@@ -285,16 +285,16 @@ part of the text.
 
 ### Dictionaries
 
-Dictionaries are hash maps with string keys, written with a JSON-like syntax. Keys in dictionary
-literals can be written as identifiers or as quoted strings:
+Dictionaries are hash maps with string or integer keys, written with a JSON-like syntax. Keys in
+dictionary literals can be written as identifiers or as quoted strings:
 
 ```plush
 let d = { a: 1, "b": 2 };
 ```
 
 Values can be read and written using either the dot syntax or the indexing operator. Indexing takes
-any string expression as the key, which is what you need when the key is computed at run time.
-Assigning to a key that isn't present yet adds it to the dictionary:
+any string or integer expression as the key, which is what you need when the key is computed at run
+time. Assigning to a key that isn't present yet adds it to the dictionary:
 
 ```plush
 let key = "b";
@@ -303,10 +303,15 @@ $println(d[key]);   // 2
 
 d.c = 3;            // Adds a new key
 d["e"] = 4;         // Same thing, with a computed key
+d[7] = 5;           // Integer key
 ```
 
-Only strings can be used as keys, and reading a key that is not present is an error, so use the
-`has(key)` method to check for a key that may be absent:
+Integer keys are distinct from strings, so `d[1]` and `d["1"]` are two different entries. Other
+types, including floats, cannot be used as keys. Since `1 == 1.0` is true, accepting floats would make
+it ambiguous which entry `d[1.0]` refers to.
+
+Reading a key that is not present is an error, so use the `has(key)` method to check for a key that
+may be absent:
 
 ```plush
 if (d.has("f"))

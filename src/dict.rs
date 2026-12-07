@@ -1,53 +1,50 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
+use rustc_hash::FxHasher;
 
 use crate::{
     alloc::{
         header_of, set_fixed_len, table_len, table_slice, table_slice_mut,
         Alloc, Tag, FIXED_SIZE, HEADER_SIZE,
     },
-    str::Str,
     value::Value,
 };
 
 #[derive(Clone, Copy)]
 pub(crate) struct TableSlot {
-    // Scanned by the collector, which walks slot tables on their own
-    pub(crate) key: *const Str,
+    // Both scanned by the collector, which walks slot tables on their own.
+    // An empty slot holds undef as its key
+    pub(crate) key: Value,
     pub(crate) val: Value
 }
 
 impl TableSlot {
-    fn new(key: *const Str, val: Value) -> Self {
-        Self{ key, val }
-    }
+    const EMPTY: TableSlot = TableSlot { key: Value::UNDEF, val: Value::UNDEF };
 
-    fn key_as_str(&self) -> Option<&str> {
-        if self.key.is_null() {
-            None
-        } else {
-            Some(unsafe { &*self.key }.as_str())
+    pub(crate) fn is_occupied(&self) -> bool {
+        !self.key.is_undef()
+    }
+}
+
+/// Hash a key by its contents, never by address, since the collector
+/// moves strings and boxed integers. Equal keys must hash the same,
+/// which holds because an integer key is never equal to a string key
+fn hash_key(key: Value) -> u64 {
+    let mut hasher = FxHasher::default();
+
+    match key.to_i64() {
+        Some(i) => {
+            // Fx alone leaves keys that differ only in their high bits,
+            // such as packed fields, clustered in the low bits the index
+            // is taken from, so the high half is folded in first. Keys
+            // below 2^32 are unchanged, and keep landing in nearby slots
+            // when they are close together, which is cache friendly
+            let u = i as u64;
+            hasher.write_u64(u ^ (u >> 32));
         }
+        None => key.as_str().hash(&mut hasher),
     }
 
-    fn value(&self) -> Option<&Value> {
-        if self.key.is_null() {
-            None
-        } else {
-            Some(&self.val)
-        }
-    }
-
-    fn key_value(&self) -> Option<(&*const Str, &Value)> {
-        if self.key.is_null() {
-            None
-        } else {
-            Some((&self.key , &self.val))
-        }
-    }
-
-    fn is_occupied(&self) -> bool {
-        !self.key.is_null()
-    }
+    hasher.finish()
 }
 
 pub struct Dict {
@@ -64,24 +61,46 @@ const THRESHOLD: usize = 75;
 const _: () = assert!(size_of::<Dict>() == FIXED_SIZE);
 
 impl Dict {
+    /// Tables are a power of two in length, so that an index is a hash
+    /// masked down rather than divided
+    fn table_capacity(capacity: usize) -> usize {
+        std::cmp::max(capacity, 2).next_power_of_two()
+    }
+
     /// Bytes a dict with a given capacity occupies, counting the headers
     /// of both the dict and its slot table
     pub fn alloc_size(capacity: usize) -> usize {
         HEADER_SIZE + size_of::<Dict>() +
-        HEADER_SIZE + std::cmp::max(capacity, 2) * size_of::<TableSlot>()
+        HEADER_SIZE + Self::table_capacity(capacity) * size_of::<TableSlot>()
     }
 
-    fn empty_zeroed_table(capacity: usize, alloc: &mut Alloc) -> *mut TableSlot {
+    /// Keys are strings or integers. Floats are left out because an
+    /// integer and a float can be equal, and would then need equal hashes
+    pub fn is_valid_key(key: Value) -> bool {
+        key.is_int64() || key.is_string()
+    }
+
+    /// Error message for a value that is not a valid key. The type is
+    /// named rather than the value, since 1.0 would print as 1
+    pub fn invalid_key_msg(key: Value) -> String {
+        format!("dict keys must be strings or integers, got {:?}", key.type_of())
+    }
+
+    /// A key as it appears in error messages
+    pub fn key_repr(key: Value) -> String {
+        match key.to_str() {
+            Some(s) => format!("'{}'", s),
+            None => format!("{:?}", key),
+        }
+    }
+
+    fn empty_table(capacity: usize, alloc: &mut Alloc) -> *mut TableSlot {
+        debug_assert!(capacity.is_power_of_two());
         let table = alloc.alloc_table::<TableSlot>(capacity, Tag::SlotTable);
 
-        // Lookups probe until they land on an empty slot, so a table
-        // handed back with stale keys in it would loop forever rather
-        // than fail. Nothing else notices this, so check it here.
-        #[cfg(feature = "verify_gc")]
-        assert!(
-            table_slice(table).iter().all(|slot| !slot.is_occupied()),
-            "dict table allocated over memory that was not zeroed"
-        );
+        // Zeroed memory would read as slots holding the key 0, which is
+        // the all-zero fixnum, so every slot is marked empty explicitly
+        table_slice_mut(table).fill(TableSlot::EMPTY);
 
         table
     }
@@ -94,11 +113,11 @@ impl Dict {
     /// between the two allocations: callers reserve the space up front.
     pub fn with_capacity(capacity: usize, alloc: &mut Alloc) -> Value
     {
-        let capacity = std::cmp::max(capacity, 2);
+        let capacity = Self::table_capacity(capacity);
         // alloc_fixed leaves the table pointer null, so the dict is
         // walkable between here and the table allocation below
         let dict = alloc.alloc_fixed(Tag::Dict, 0) as *mut Dict;
-        unsafe { (*dict).table = Self::empty_zeroed_table(capacity, alloc) };
+        unsafe { (*dict).table = Self::empty_table(capacity, alloc) };
 
         Value::dict(dict)
     }
@@ -112,53 +131,54 @@ impl Dict {
         header_of(self.block()).fixed_len()
     }
 
-    fn set_len(&mut self, len: usize) {
-        set_fixed_len(self.block(), len);
-    }
+    /// Find the slot holding a key, or the empty slot where it would go.
+    /// Both lookups and inserts go through here. Collisions are resolved
+    /// with linear probing, which relies on the table always having at
+    /// least one empty slot to stop on
+    fn get_slot<'a>(&'a mut self, key: Value) -> &'a mut TableSlot {
+        debug_assert!(Self::is_valid_key(key));
 
-    // get slot is the heart of the dict implementation, as it's used for both
-    // getting and setting values. it hashes the key and tries to find the slot where the key
-    // should go. The hashing algorithm we use is the default one that rust stdlib ships with.
-    // We then use linear probing to deal with collisions.
-    fn get_slot<'a>(&'a mut self, key: &str) -> &'a mut TableSlot {
         let table = table_slice_mut(self.table);
-        let len = table.len();
-        let mut hasher = DefaultHasher::new();
-        key.hash(&mut hasher);
-        let hash = hasher.finish();
-        let mut pos = usize::try_from(hash).unwrap_or(usize::MAX);
+        let mask = table.len() - 1;
+        let mut pos = hash_key(key) as usize & mask;
 
-        // Have to modulo by len so that it's always inside the table
-        while let Some(slot_key) = table[pos % len].key_as_str() {
-            // we found an occupied slot for the given key (the key already existed in the dict)
-            if slot_key == key {
+        loop {
+            let slot_key = table[pos].key;
+
+            if slot_key.is_undef() || slot_key == key {
                 break;
             }
 
-            // linear probing on occupied slot
-            pos += 1;
+            pos = (pos + 1) & mask;
         }
 
-        &mut table[pos % len]
+        &mut table[pos]
     }
 
-    // Double the size of the internal backing table. This allocates a whole new backing table
-    // and rehashes all entries into it
+    /// Double the size of the table, moving every entry into a new one.
+    /// The keys are known to be distinct, so each one only needs an empty
+    /// slot, no key is compared, and the entry count stays the same
     fn double_size(&mut self, alloc: &mut Alloc) {
         let old_table = table_slice(self.table);
-
-        let new_table = Self::empty_zeroed_table((old_table.len() + 1) * 2, alloc);
-
-        self.table = new_table;
-
-        // The entries are counted again as they are put back in
-        self.set_len(0);
+        let new_table = Self::empty_table(old_table.len() * 2, alloc);
+        let slots = table_slice_mut(new_table);
+        let mask = slots.len() - 1;
 
         for entry in old_table {
-            if let Some((key, val)) = entry.key_value() {
-                self.set(*key, *val, alloc);
+            if !entry.is_occupied() {
+                continue;
             }
+
+            let mut pos = hash_key(entry.key) as usize & mask;
+
+            while slots[pos].is_occupied() {
+                pos = (pos + 1) & mask;
+            }
+
+            slots[pos] = *entry;
         }
+
+        self.table = new_table;
     }
 
     pub fn capacity(&self) -> usize {
@@ -172,7 +192,7 @@ impl Dict {
     /// Bytes the next set may need for a bigger table, zero if it fits
     pub fn will_allocate(&self) -> usize {
         if self.will_allocate_on_set() {
-            return HEADER_SIZE + (self.capacity() + 1) * 2 * Dict::size_of_slot();
+            return HEADER_SIZE + self.capacity() * 2 * Dict::size_of_slot();
         }
 
         0
@@ -185,39 +205,42 @@ impl Dict {
         // Note: we must never end up in a situation where there are no
         // free slots after an element is added, because the get_slot method
         // relies on there always being at least one free slot.
+        // The load is compared without a division, since this runs on
+        // every set
         (len + 1 == capacity) ||
-        (100 * len / capacity > THRESHOLD)
+        (100 * len > THRESHOLD * capacity)
     }
 
-    // Set the value associated with a given key
-    pub fn set(&mut self, field_name: *const Str, new_val: Value, alloc: &mut Alloc) {
+    /// Set the value associated with a key, which must be a valid key
+    pub fn set(&mut self, key: Value, new_val: Value, alloc: &mut Alloc) {
         if self.will_allocate_on_set() {
             self.double_size(alloc);
         }
 
-        let key = unsafe { &*field_name }.as_str();
         let slot = self.get_slot(key);
         let was_occupied = slot.is_occupied();
-        *slot = TableSlot::new(field_name, new_val);
+        *slot = TableSlot { key, val: new_val };
 
         // Overwriting a key that is already there adds no entry
         if !was_occupied {
+            // Update the length in the Dict object header
             let len = self.len();
-            self.set_len(len + 1);
+            set_fixed_len(self.block(), len + 1);
         }
     }
 
-    // Get the value associated with a given field
-    pub fn get(&mut self, field_name: &str) -> Option<Value> {
-        (self.get_slot(field_name).value()).copied()
+    /// Get the value associated with a key, which must be a valid key
+    pub fn get(&mut self, key: Value) -> Option<Value> {
+        let slot = self.get_slot(key);
+        if slot.is_occupied() { Some(slot.val) } else { None }
     }
 
-    pub fn has(&mut self, field_name: &str) -> bool {
-        self.get_slot(field_name).is_occupied()
+    pub fn has(&mut self, key: Value) -> bool {
+        self.get_slot(key).is_occupied()
     }
 
     /// Keys of the entries held, in table order
-    pub fn keys(&self) -> impl Iterator<Item = *const Str> + '_ {
+    pub fn keys(&self) -> impl Iterator<Item = Value> + '_ {
         table_slice(self.table).iter()
             .filter(|slot| slot.is_occupied())
             .map(|slot| slot.key)
@@ -228,13 +251,35 @@ impl Dict {
 mod tests
 {
     use super::*;
+    use crate::str::Str;
 
-    /// Set a key given as a Rust string. No collection can happen here,
-    /// so the dict and the keys stay put for the life of the test
+    // No collection can happen in these tests, so the dict and the keys
+    // stay put for the life of each test
+
+    fn str_key(key: &str, alloc: &mut Alloc) -> Value
+    {
+        Str::new(key, alloc)
+    }
+
+    /// An integer key, boxed if it doesn't fit in a fixnum
+    fn int_key(key: i64, alloc: &mut Alloc) -> Value
+    {
+        match Value::try_fixnum(key) {
+            Some(v) => v,
+            None => alloc.heap_int64(key),
+        }
+    }
+
     fn set(dict: &mut Value, key: &str, val: i64, alloc: &mut Alloc)
     {
-        let key = Str::new(key, alloc);
-        dict.as_dict().set(key.as_string() as *const Str, Value::fixnum(val), alloc);
+        let key = str_key(key, alloc);
+        dict.as_dict().set(key, Value::fixnum(val), alloc);
+    }
+
+    fn get(dict: &mut Value, key: &str, alloc: &mut Alloc) -> Option<Value>
+    {
+        let key = str_key(key, alloc);
+        dict.as_dict().get(key)
     }
 
     /// Overwriting a key must not count as a new entry, or the table
@@ -258,7 +303,7 @@ mod tests
             assert_eq!(dict.as_dict().capacity(), capacity);
         }
 
-        assert_eq!(dict.as_dict().get("x"), Some(Value::fixnum(99)));
+        assert_eq!(get(&mut dict, "x", &mut alloc), Some(Value::fixnum(99)));
     }
 
     /// The count has to survive the rehash, which puts every entry back
@@ -281,8 +326,7 @@ mod tests
         assert_eq!(dict.as_dict().len(), 200);
 
         for i in 0..200 {
-            let d = dict.as_dict();
-            assert_eq!(d.get(&i.to_string()), Some(Value::fixnum(i * 2)));
+            assert_eq!(get(&mut dict, &i.to_string(), &mut alloc), Some(Value::fixnum(i * 2)));
         }
     }
 
@@ -303,5 +347,151 @@ mod tests
             assert_eq!(d.len(), (i / 2 + 1) as usize);
             assert!(d.len() < d.capacity(), "no free slot left in the table");
         }
+    }
+
+    /// The key 0 is the all-zero word, the same bits as zeroed memory,
+    /// so a fresh table must not appear to hold it
+    #[test]
+    fn zero_key_not_in_empty_dict()
+    {
+        let mut alloc = Alloc::new();
+        let dict = Dict::with_capacity(16, &mut alloc);
+        let zero = Value::fixnum(0);
+
+        assert!(!dict.as_dict().has(zero));
+        assert_eq!(dict.as_dict().get(zero), None);
+        assert_eq!(dict.as_dict().keys().count(), 0);
+
+        dict.as_dict().set(zero, Value::fixnum(7), &mut alloc);
+        assert!(dict.as_dict().has(zero));
+        assert_eq!(dict.as_dict().get(zero), Some(Value::fixnum(7)));
+        assert_eq!(dict.as_dict().len(), 1);
+    }
+
+    #[test]
+    fn int_keys()
+    {
+        let mut alloc = Alloc::new();
+        let dict = Dict::with_capacity(0, &mut alloc);
+
+        // Negative keys and keys spaced by a power of two included
+        for i in -500..500 {
+            dict.as_dict().set(Value::fixnum(i * 64), Value::fixnum(i), &mut alloc);
+        }
+        assert_eq!(dict.as_dict().len(), 1000);
+
+        let d = dict.as_dict();
+        for i in -500..500 {
+            assert_eq!(d.get(Value::fixnum(i * 64)), Some(Value::fixnum(i)));
+            assert!(!d.has(Value::fixnum(i * 64 + 1)));
+        }
+    }
+
+    /// An integer key and the string of its digits are different keys
+    #[test]
+    fn int_and_string_keys_are_distinct()
+    {
+        let mut alloc = Alloc::new();
+        let mut dict = Dict::with_capacity(0, &mut alloc);
+
+        for i in 0..100 {
+            dict.as_dict().set(Value::fixnum(i), Value::fixnum(i), &mut alloc);
+            set(&mut dict, &i.to_string(), -i, &mut alloc);
+        }
+        assert_eq!(dict.as_dict().len(), 200);
+
+        for i in 0..100 {
+            assert_eq!(dict.as_dict().get(Value::fixnum(i)), Some(Value::fixnum(i)));
+            assert_eq!(get(&mut dict, &i.to_string(), &mut alloc), Some(Value::fixnum(-i)));
+        }
+
+        let keys: Vec<Value> = dict.as_dict().keys().collect();
+        assert_eq!(keys.len(), 200);
+        assert_eq!(keys.iter().filter(|k| k.is_string()).count(), 100);
+        assert_eq!(keys.iter().filter(|k| k.is_fixnum()).count(), 100);
+    }
+
+    /// Boxed integers are found by value, through a different box than
+    /// the one the key was stored with
+    #[test]
+    fn boxed_int_keys()
+    {
+        let mut alloc = Alloc::new();
+        let dict = Dict::with_capacity(0, &mut alloc);
+
+        let vals = [
+            i64::MIN, i64::MAX, Value::FIXNUM_MIN - 1, Value::FIXNUM_MAX + 1,
+            Value::FIXNUM_MIN, Value::FIXNUM_MAX,
+        ];
+
+        for (i, v) in vals.iter().enumerate() {
+            let key = int_key(*v, &mut alloc);
+            dict.as_dict().set(key, Value::fixnum(i as i64), &mut alloc);
+        }
+        assert_eq!(dict.as_dict().len(), vals.len());
+
+        for (i, v) in vals.iter().enumerate() {
+            let key = int_key(*v, &mut alloc);
+            assert_eq!(dict.as_dict().get(key), Some(Value::fixnum(i as i64)));
+
+            // Overwriting through another box adds no entry
+            dict.as_dict().set(key, Value::NIL, &mut alloc);
+        }
+        assert_eq!(dict.as_dict().len(), vals.len());
+
+        assert!(!dict.as_dict().has(int_key(i64::MAX - 1, &mut alloc)));
+    }
+
+    /// Indices are hashes masked by the capacity, so it has to stay a
+    /// power of two however the table got its size
+    #[test]
+    fn capacity_is_power_of_two()
+    {
+        let mut alloc = Alloc::new();
+
+        for n in [0, 1, 2, 3, 5, 16, 17, 100] {
+            let dict = Dict::with_capacity(n, &mut alloc);
+            assert!(dict.as_dict().capacity().is_power_of_two());
+            assert!(dict.as_dict().capacity() >= n);
+        }
+
+        let dict = Dict::with_capacity(0, &mut alloc);
+        for i in 0..1000 {
+            dict.as_dict().set(Value::fixnum(i), Value::NIL, &mut alloc);
+            assert!(dict.as_dict().capacity().is_power_of_two());
+        }
+    }
+
+    /// Keys that only differ in their high bits still have to be told
+    /// apart by the low bits the index is taken from
+    #[test]
+    fn high_bit_int_keys()
+    {
+        let mut alloc = Alloc::new();
+        let dict = Dict::with_capacity(0, &mut alloc);
+
+        for i in 0..2000 {
+            dict.as_dict().set(Value::fixnum(i << 45), Value::fixnum(i), &mut alloc);
+        }
+        assert_eq!(dict.as_dict().len(), 2000);
+
+        for i in 0..2000 {
+            assert_eq!(dict.as_dict().get(Value::fixnum(i << 45)), Some(Value::fixnum(i)));
+        }
+    }
+
+    #[test]
+    fn valid_keys()
+    {
+        let mut alloc = Alloc::new();
+
+        assert!(Dict::is_valid_key(Value::fixnum(0)));
+        assert!(Dict::is_valid_key(int_key(i64::MAX, &mut alloc)));
+        assert!(Dict::is_valid_key(str_key("", &mut alloc)));
+        assert!(!Dict::is_valid_key(Value::try_flonum(1.0).unwrap()));
+        assert!(!Dict::is_valid_key(Value::NIL));
+        assert!(!Dict::is_valid_key(Value::TRUE));
+        assert!(!Dict::is_valid_key(Value::UNDEF));
+        assert!(!Dict::is_valid_key(Dict::with_capacity(0, &mut alloc)));
     }
 }
