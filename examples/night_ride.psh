@@ -3277,7 +3277,7 @@ if (args.capture) {
         frame_dt = OFFLINE_DT;
         update_ride(OFFLINE_DT, 1.0);
         render_frame(frame_buffer);
-        $write_file(args.prefix + "_" + i.to_s() + ".raw", frame_buffer);
+        $fs_write_file(args.prefix + "_" + i.to_s() + ".raw", frame_buffer);
     }
     $println("wrote " + capture_frames.to_s() + " frames");
     return;

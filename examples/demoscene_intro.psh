@@ -1340,7 +1340,7 @@ if (args.capture != nil) {
     for (let var s = 0; s < SECTIONS.len; ++s) {
         let path = args.capture + "_" + s.to_s() + ".tga";
         render_frame((s + 0.6) * SECTION_SEC);
-        $write_file(path, encode_tga(fb, true));
+        $fs_write_file(path, encode_tga(fb, true));
         $println("wrote " + path);
     }
     $exit(0);

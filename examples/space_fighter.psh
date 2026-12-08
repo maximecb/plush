@@ -7432,7 +7432,7 @@ fun run_bench(num_frames, shot_dir) {
     let var render_ms = 0;
     let var tri_total = 0;
 
-    if (shot_dir != nil) $make_dir(shot_dir);
+    if (shot_dir != nil) $fs_make_dir(shot_dir);
 
     for (let var frame = 0; frame < num_frames; ++frame) {
         // Weave along a set path, rolling from side to side

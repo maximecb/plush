@@ -563,7 +563,7 @@ let SPAWN_EYE_HEIGHT = 1.6;
 
 // Read a map file into a new World
 fun load_map(path) {
-    let text = $read_file_utf8(path);
+    let text = $fs_read_file_utf8(path);
     if (text == nil) {
         $println("could not read " + path);
         $exit(1);

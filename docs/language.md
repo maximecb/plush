@@ -444,7 +444,7 @@ $println(rng.int(0, 100));
 
 -   **String**
     -   `from_codepoint(int_val)`: Get a single-character string representing the given unicode codepoint value.
-    -   `from_utf8(bytes, start, len)`: Decode `len` bytes of a `ByteArray`, starting at index `start`, as UTF-8. Returns `nil` if that run of bytes is not valid UTF-8. This is how to turn bytes read with `$net_read()` or `$read_file()` into a string.
+    -   `from_utf8(bytes, start, len)`: Decode `len` bytes of a `ByteArray`, starting at index `start`, as UTF-8. Returns `nil` if that run of bytes is not valid UTF-8.
     -   `byte_at(byte_idx)`: Get the UTF-8 byte at the given byte index.
     -   `char_at(byte_idx)`: Get a string for the single character at the given byte index. Returns `nil` if invalid.
     -   `slice(start, end)`: Returns a new string holding the bytes from `start` (inclusive) to `end` (exclusive).
@@ -520,10 +520,10 @@ These host functions are defined in [`src/host.rs`](/src/host.rs):
 -   `$print(value)`: Prints a value to the console.
 -   `$println(value)`: Prints a value to the console, followed by a newline.
 -   `$readln()`: Read one line of input into a string.
--   `$read_file(file_path)`: Read an entire file into a new `ByteArray`.
--   `$read_file_utf8(file_path)`: Read an entire file encoded as valid UTF-8 into a `String`.
--   `$write_file(file_path, bytes)`: Writes a `ByteArray` to a file. Returns `true` on success and `false` on failure. The parent directory must already exist.
--   `$make_dir(dir_path)`: Creates a directory, along with any missing parent directories. Returns `true` if the directory exists afterwards, including when it already existed, and `false` on failure.
+-   `$fs_read_file(file_path)`: Read an entire file into a new `ByteArray`.
+-   `$fs_read_file_utf8(file_path)`: Read an entire file encoded as valid UTF-8 into a `String`.
+-   `$fs_write_file(file_path, bytes)`: Writes a `ByteArray` to a file. Returns `true` on success and `false` on failure. The parent directory must already exist.
+-   `$fs_make_dir(dir_path)`: Creates a directory, along with any missing parent directories. Returns `true` if the directory exists afterwards, including when it already existed, and `false` on failure.
 -   `$gc_shrink_heap(size)`: Shrinks the current actor's GC heap to `size` bytes. Primarily useful for testing the collector.
 -   `$gc_collect()`: Immediately runs a garbage-collection cycle in the current actor.
 -   `$gc_mem_size()`: Returns the total committed capacity, in bytes, of the current actor's GC and incoming-message heaps.

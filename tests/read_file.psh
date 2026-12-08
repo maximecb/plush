@@ -1,4 +1,4 @@
-let bytes = $read_file('README.md');
+let bytes = $fs_read_file('README.md');
 assert(bytes.len > 100);
 
 // First heading at the top of the file
@@ -6,7 +6,7 @@ assert(String.from_codepoint(bytes[0]) == '#');
 
 $println('File length: ' + bytes.len.to_s());
 
-let s = $read_file_utf8('README.md');
+let s = $fs_read_file_utf8('README.md');
 assert(s.len > 100);
 assert(s.char_at(0) == '#');
 assert(s.char_at(2) == 'T');

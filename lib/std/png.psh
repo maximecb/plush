@@ -378,7 +378,7 @@ fun decode_png(data)
 // Returns nil if the file can't be read or is not in one of these formats.
 fun load_png(path)
 {
-    let data = $read_file(path);
+    let data = $fs_read_file(path);
 
     if (data == nil) {
         return nil;
@@ -609,8 +609,8 @@ fun encode_png(img, keep_alpha)
 }
 
 // Writes an Image to a PNG file, see encode_png() for what keep_alpha does.
-// Returns true on success and false on failure, like $write_file().
+// Returns true on success and false on failure, like $fs_write_file().
 fun save_png(path, img, keep_alpha)
 {
-    return $write_file(path, encode_png(img, keep_alpha));
+    return $fs_write_file(path, encode_png(img, keep_alpha));
 }

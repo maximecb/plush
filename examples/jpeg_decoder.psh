@@ -15,7 +15,7 @@ fun main() {
         .pos_str("path", "examples/data/great_wave_800.jpg", "JPEG file to decode")
         .parse_args();
     let path = args.path;
-    let data = $read_file(path);
+    let data = $fs_read_file(path);
     if (data == nil) {
         $println("Could not read JPEG: " + path);
         return;

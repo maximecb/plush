@@ -869,7 +869,7 @@ fun decode_jpeg(data)
 // Returns nil if the file can't be read or is not in one of these formats.
 fun load_jpeg(path)
 {
-    let data = $read_file(path);
+    let data = $fs_read_file(path);
 
     if (data == nil) {
         return nil;

@@ -605,7 +605,7 @@ fun parse_json(text)
 // hold valid UTF-8, or is not valid JSON.
 fun parse_json_file(file_path)
 {
-    let text = $read_file_utf8(file_path);
+    let text = $fs_read_file_utf8(file_path);
 
     if (text == nil)
         return Error('could not read "' + file_path + '" as UTF-8 text');
@@ -770,5 +770,5 @@ fun write_json_file(file_path, val)
 {
     let out = ByteArray.with_size(0);
     push_json(out, val);
-    return $write_file(file_path, out);
+    return $fs_write_file(file_path, out);
 }

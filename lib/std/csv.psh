@@ -144,7 +144,7 @@ fun parse_csv(text)
 // does not hold valid UTF-8
 fun parse_csv_file(file_path)
 {
-    let text = $read_file_utf8(file_path);
+    let text = $fs_read_file_utf8(file_path);
     if (text == nil) {
         return nil;
     }

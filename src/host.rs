@@ -285,10 +285,10 @@ def_host_fns! {
         print(1),
         println(1),
         readln(0),
-        read_file(1),
-        read_file_utf8(1),
-        write_file(2),
-        make_dir(1),
+        fs_read_file(1),
+        fs_read_file_utf8(1),
+        fs_write_file(2),
+        fs_make_dir(1),
         gc_shrink_heap(1),
         gc_collect(0),
         gc_mem_size(0),
@@ -796,7 +796,7 @@ mod tests
 }
 
 /// Read the contents of an entire file into a ByteArray object
-fn read_file(actor: &mut Actor, file_path: Value) -> HostResult
+fn fs_read_file(actor: &mut Actor, file_path: Value) -> HostResult
 {
     use crate::bytearray::ByteArray;
 
@@ -822,7 +822,7 @@ fn read_file(actor: &mut Actor, file_path: Value) -> HostResult
 }
 
 /// Read the contents of an entire file encoded as valid UTF-8
-fn read_file_utf8(actor: &mut Actor, file_path: Value) -> HostResult
+fn fs_read_file_utf8(actor: &mut Actor, file_path: Value) -> HostResult
 {
     let file_path = unwrap_str!(file_path);
 
@@ -844,7 +844,7 @@ fn read_file_utf8(actor: &mut Actor, file_path: Value) -> HostResult
 }
 
 /// Writes the contents of a ByteArray to a file
-fn write_file(_actor: &mut Actor, file_path: Value, bytes: Value) -> HostResult
+fn fs_write_file(_actor: &mut Actor, file_path: Value, bytes: Value) -> HostResult
 {
     let file_path = unwrap_str!(file_path);
     let bytes = unwrap_ba!(bytes);
@@ -862,7 +862,7 @@ fn write_file(_actor: &mut Actor, file_path: Value, bytes: Value) -> HostResult
 
 /// Create a directory, along with any missing parent directories.
 /// Succeeds if the directory already exists.
-fn make_dir(_actor: &mut Actor, dir_path: Value) -> HostResult
+fn fs_make_dir(_actor: &mut Actor, dir_path: Value) -> HostResult
 {
     let dir_path = unwrap_str!(dir_path);
 

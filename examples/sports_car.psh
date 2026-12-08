@@ -498,7 +498,7 @@ fun save_tga(path) {
     out[2] = 2; out[16] = 32; out[17] = 0x28;
     out.store_u16(12, WIDTH); out.store_u16(14, HEIGHT);
     out.memcpy(18, framebuffer, 0, WIDTH * HEIGHT * 4);
-    if (!$write_file(path, out)) { $println("Could not write " + path); $exit(1); }
+    if (!$fs_write_file(path, out)) { $println("Could not write " + path); $exit(1); }
 }
 
 let args = ArgParser("An F40-inspired sports car, built from colored polygons")

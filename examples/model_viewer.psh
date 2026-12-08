@@ -1525,7 +1525,7 @@ class Model
     // called on the class, as Model.load(), and takes no self.
     load(path, max_tex_size)
     {
-        let data = $read_file(path);
+        let data = $fs_read_file(path);
         if (data == nil) {
             return fail(path, "could not read the file");
         }

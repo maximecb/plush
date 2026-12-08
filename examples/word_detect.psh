@@ -1561,7 +1561,7 @@ class Dataset {
 
     // Writes a clip to its own WAV file and lists it in labels.csv
     save(self, clip, word) {
-        if (!$make_dir(DATA_DIR)) {
+        if (!$fs_make_dir(DATA_DIR)) {
             $println("Error: could not create " + DATA_DIR);
             return;
         }
@@ -1583,7 +1583,7 @@ class Dataset {
         table.append(self.rows);
         let text = ByteArray.with_size(0);
         text.push_string(format_csv(table));
-        if (!$write_file(LABELS_PATH, text)) {
+        if (!$fs_write_file(LABELS_PATH, text)) {
             $println("Error: could not write " + LABELS_PATH);
         }
     }

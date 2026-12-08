@@ -554,19 +554,19 @@ fun decode_tga(data)
 // Returns nil if the file can't be read or is not in one of these formats.
 fun load_tga(path)
 {
-    return decode_tga($read_file(path));
+    return decode_tga($fs_read_file(path));
 }
 
 // Writes an Image to a file as an uncompressed 32-bit TGA.
-// Returns true on success and false on failure, like $write_file().
+// Returns true on success and false on failure, like $fs_write_file().
 fun save_tga(path, img)
 {
-    return $write_file(path, encode_tga(img, false));
+    return $fs_write_file(path, encode_tga(img, false));
 }
 
 // Writes an Image to a file as a run-length encoded 32-bit TGA.
-// Returns true on success and false on failure, like $write_file().
+// Returns true on success and false on failure, like $fs_write_file().
 fun save_tga_rle(path, img)
 {
-    return $write_file(path, encode_tga(img, true));
+    return $fs_write_file(path, encode_tga(img, true));
 }
