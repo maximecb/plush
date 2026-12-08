@@ -1,0 +1,33 @@
+fun index_of(arr, val)
+{
+    for (let var i = 0; i < arr.len; ++i)
+    {
+        if (arr[i] == val)
+            return i;
+    }
+    return nil;
+}
+
+// Directory names end with a slash
+let lib = $fs_list_dir('lib');
+assert(lib.len == 1);
+assert(lib[0] == 'std/');
+
+// Entries are sorted, and don't include . and ..
+let tests = $fs_list_dir('tests');
+assert(tests.len > 10);
+assert(index_of(tests, '.') == nil);
+assert(index_of(tests, '..') == nil);
+let a = index_of(tests, 'empty.psh');
+let b = index_of(tests, 'fact.psh');
+let c = index_of(tests, 'list_dir.psh');
+assert(a != nil && b != nil && c != nil);
+assert(a < b && b < c);
+
+// A path with a trailing slash works too
+let std = $fs_list_dir('lib/std/');
+assert(index_of(std, 'png.psh') != nil);
+
+// Missing directories and plain files give nil
+assert($fs_list_dir('tests/no_such_dir') == nil);
+assert($fs_list_dir('tests/list_dir.psh') == nil);

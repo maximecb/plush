@@ -289,6 +289,7 @@ def_host_fns! {
         fs_read_file_utf8(1),
         fs_write_file(2),
         fs_make_dir(1),
+        fs_list_dir(1),
         gc_shrink_heap(1),
         gc_collect(0),
         gc_mem_size(0),
@@ -874,6 +875,55 @@ fn fs_make_dir(_actor: &mut Actor, dir_path: Value) -> HostResult
         Err(_) => Value::FALSE.into(),
         Ok(_) => Value::TRUE.into()
     }
+}
+
+/// List the entries of a directory as a sorted array of names.
+/// Directory names end with a slash.
+fn fs_list_dir(actor: &mut Actor, dir_path: Value) -> HostResult
+{
+    let dir_path = unwrap_str!(dir_path);
+
+    if !is_safe_path(&dir_path) {
+        error!("requested file path breaks sandboxing rules: {}", dir_path);
+    }
+
+    let entries = match std::fs::read_dir(dir_path) {
+        Err(_) => return Value::NIL.into(),
+        Ok(entries) => entries
+    };
+
+    let mut names: Vec<String> = Vec::new();
+    for entry in entries {
+        let Ok(entry) = entry else { continue };
+
+        // Skip names that are not valid UTF-8, as they couldn't be opened
+        let Ok(mut name) = entry.file_name().into_string() else { continue };
+
+        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            name.push('/');
+        }
+
+        names.push(name);
+    }
+    names.sort();
+
+    // The extra 8 bytes per string cover rounding each one up to the
+    // allocation alignment
+    let total_len: usize = names.iter().map(|s| s.len()).sum();
+    actor.gc_check(
+        Array::alloc_size(names.len()) +
+        names.len() * Str::alloc_size(8) +
+        total_len,
+        &mut []
+    );
+
+    let array = Array::with_capacity(names.len(), &mut actor.alloc);
+    for name in &names {
+        let s = Str::new(name, &mut actor.alloc);
+        array.as_arr().push(s, &mut actor.alloc);
+    }
+
+    array.into()
 }
 
 /// Shrink the heap to a smaller size
