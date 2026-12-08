@@ -51,15 +51,17 @@ Tremor maps are in the Valve 220 format that TrenchBroom writes.
   `time` seconds before it fades (8 by default, or longer for a long message),
   and comes up `delay` seconds after the player comes in.
 - `func_terminal` is the screen of a computer terminal: a solid brush whose one
-  textured face, upright, shows its `message` being typed out, a line at a
-  time, and then a blinking cursor. Its other faces take `skip`. Give the
+  textured face, upright or leaning back or forward, shows its `message`
+  being typed out in level lines, a line at a time, and then a blinking
+  cursor. Its other faces take `skip`. Give the
   screen the `screen` texture, which stands in for it in the editor; the game
   fits the text to the face, 35 columns by 15 rows at 4:3. A wider face
   shows fewer rows, so that the text keeps its shape, such as 11 on a 16:9
   monitor. It only types while the player can see it, `speed` characters per
   second (25 by default). With `repeat` set to 1, it starts its message over
   once done, without end. With `shown` set to 1, the message is already on
-  the screen, and only the cursor after it blinks. `_color` is the colour of
+  the screen, and only the cursor after it blinks. With `cursor` set to 0,
+  there is no cursor, for a screen used as a sign. `_color` is the colour of
   the text, and `_bgcolor` that of the screen behind it, which is otherwise
   dark. Every other line is a little dimmer, like the scanlines of a tube,
   unless `scanlines` is set to 0.

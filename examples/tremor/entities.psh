@@ -3951,8 +3951,9 @@ class Terminal {
 
     cursor(self, on) {
         if (on == self.cursor_on) return;
-        // Past the end of a full line, it has nowhere to go
-        if (on && self.col >= SCREEN_COLS) return;
+        // Past the end of a full line, it has nowhere to go, and some
+        // screens have none
+        if (on && (self.col >= SCREEN_COLS || !self.spec.cursor)) return;
         self.cursor_on = on;
         self.ops.push([self.screen, OP_CURSOR, self.col, self.row, on]);
     }
@@ -4020,7 +4021,7 @@ class Terminal {
     // Something in the way is only looked for now and then.
     in_view(self, dt, ex, ey, ez, fx, fy, fz) {
         let s = self.spec;
-        if ((ex - s.x) * s.nx + (ez - s.z) * s.nz <= 0.0) return false;
+        if ((ex - s.x) * s.nx + (ey - s.y) * s.ny + (ez - s.z) * s.nz <= 0.0) return false;
         let dx = s.x - ex; let dy = s.y - ey; let dz = s.z - ez;
         let dist = (dx * dx + dy * dy + dz * dz).sqrt();
         if (dist > SCREEN_RANGE) return false;
@@ -4032,8 +4033,7 @@ class Terminal {
         self.look_wait = SCREEN_LOOK_TIME;
 
         // Its middle or any corner, a little out from the glass
-        let ox = s.nx * 0.05; let oz = s.nz * 0.05;
-        let rx = 0.0 - s.nz; let rz = s.nx;
+        let ox = s.x + s.nx * 0.05; let oy = s.y + s.ny * 0.05; let oz = s.z + s.nz * 0.05;
         self.seen = false;
         for (let var i = 0; i < 5 && !self.seen; ++i) {
             let var a = 0.0; let var b = 0.0;
@@ -4041,7 +4041,10 @@ class Terminal {
                 a = ((i & 1) == 1 ? 0.9 : -0.9) * s.hw;
                 b = (i > 2 ? 0.9 : -0.9) * s.hh;
             }
-            if (!occluded(ex, ey, ez, s.x + ox + rx * a, s.y + b, s.z + oz + rz * a)) self.seen = true;
+            let px = ox + s.rx * a + s.upx * b;
+            let py = oy + s.upy * b;
+            let pz = oz + s.rz * a + s.upz * b;
+            if (!occluded(ex, ey, ez, px, py, pz)) self.seen = true;
         }
         return self.seen;
     }

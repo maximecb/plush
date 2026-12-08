@@ -11,12 +11,16 @@
 //   models.psh    3D models that entities are drawn with
 //   sound.psh     synthesized sound effects
 //   hud.psh       the health and ammunition display
+//   menu.psh      the title screen, to choose a map from
 //
 // This file wires them together: it loads and prepares the level, then either
-// runs the benchmark tour or opens a window and runs the game loop.
+// runs the benchmark tour or runs the game loop in a window.
 //
 // Usage: plush examples/tremor/main.psh [map file] [--width 1280] [--height 720] [--actors 8]
 //        plush examples/tremor/main.psh [map file] --bench [--frames 120] [--shots directory]
+//
+// Without a map file, it opens on a menu of the maps in examples/tremor/maps/,
+// or runs level1 with --bench.
 //
 //   W A S D     move
 //   arrows      turn and look
@@ -35,7 +39,7 @@
 
 from png import save_png;
 from pixelfont import PixelFont;
-from ./config import FRAME_WIDTH, FRAME_HEIGHT, MAP_PATH, NUM_RENDER_ACTORS, BENCH, BENCH_FRAMES, SHOT_DIR;
+from ./config import FRAME_WIDTH, FRAME_HEIGHT, MAP_PATH, MAPS_DIR, NUM_RENDER_ACTORS, BENCH, BENCH_FRAMES, SHOT_DIR;
 from ./world import load_map, build_bsp, forget_textures;
 from ./lighting import light_world, light_level_at, brushes_crossed;
 from ./render import frame_image, frame_buffer, frame_stats, pending_ui_events, BAND_HEIGHT,
@@ -46,6 +50,7 @@ from ./entities import Player, spawn_entities, restart_level, clear_level, updat
 from ./models import models;
 from ./sound import start_sound, stop_sound, play_sound, play_sound_at;
 from ./hud import draw_hud, draw_loading;
+from ./menu import run_menu;
 
 // The audio actor starts with a copy of this actor's heap, so it is spawned
 // before the world is loaded into it. The benchmark runs silent.
@@ -113,7 +118,27 @@ fun spawn_level() {
     }
 }
 
-load_level(MAP_PATH);
+// The window opens before the level loads, so that the player can choose a
+// map in it, and sees that it is loading. The benchmark runs without one.
+let window = BENCH ? nil : $window_create(FRAME_WIDTH, FRAME_HEIGHT, "Tremor", 0);
+
+if (map_path == nil) {
+    map_path = run_menu(window, frame_image, MAPS_DIR);
+    if (map_path == nil) {
+        stop_sound();
+        $exit(0);
+    }
+
+    // Nothing the menu made is still needed
+    $gc_collect();
+}
+
+if (window != nil) {
+    draw_loading(frame_image);
+    $window_draw_frame(window, frame_buffer);
+}
+
+load_level(map_path);
 spawn_level();
 load_weapons();
 load_gibs();
@@ -324,7 +349,6 @@ if (BENCH) {
     $exit(0);
 }
 
-let window = $window_create(FRAME_WIDTH, FRAME_HEIGHT, "Tremor", 0);
 let fps_font = PixelFont(2, 0xFFFFFFFF, 0xFF000000);
 let FPS_FIELD_WIDTH = 5;
 let var fps_text = "FPS: " + "--".lpad(FPS_FIELD_WIDTH, " ");
@@ -344,6 +368,14 @@ fun draw_noclip_notice() {
 // Hide the cursor and aim with raw mouse motion. SDL suspends this while the
 // window is not focused and resumes it when focus returns.
 $window_lock_mouse(window, true);
+
+// Mouse motion from before the mouse was locked, while the player chose a map
+// or the level loaded, would turn the view, so it is dropped
+loop {
+    let msg = $actor_poll();
+    if (msg == nil) break;
+    if (msg instanceof UIEvent && msg.kind != 'MOUSE_MOVE') pending_ui_events.push(msg);
+}
 
 // --- Input state ---
 

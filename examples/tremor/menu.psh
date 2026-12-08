@@ -1,0 +1,857 @@
+// The title screen: the maps to choose from, listed over a fire, under the
+// name of the game in burning letters.
+//
+// It runs in the game's window before any level is loaded. Everything it
+// makes is dropped once a map is picked, so none of it is copied into the
+// render actors' heaps.
+
+from pixelfont import PixelFont;
+from image import Image;
+from random import Xoshiro128;
+from ./config import FRAME_WIDTH, FRAME_HEIGHT;
+from ./sound import play_sound;
+
+// --- The maps ---
+
+// The number of a map named level followed by a number, or nil
+fun level_number(base) {
+    if (base.len <= 5 || base.slice(0, 5) != "level") return nil;
+    return base.slice(5, base.len).parse_int(10);
+}
+
+fun is_map(name) {
+    return name.len > 4 && name.slice(name.len - 4, name.len) == ".map";
+}
+
+// Maps for testing the engine rather than playing, left out of the menu
+let HIDDEN_MAPS = ["lighting_test.map"];
+
+fun is_hidden(name) {
+    for (let var i = 0; i < HIDDEN_MAPS.len; ++i) {
+        if (HIDDEN_MAPS[i] == name) return true;
+    }
+    return false;
+}
+
+// The map files in a directory: the numbered levels first, in order of
+// number, then the rest by name. Nil if the directory can't be read.
+fun list_maps(dir) {
+    let names = $fs_list_dir(dir);
+    if (names == nil) return nil;
+
+    // Each level as its number and file name
+    let levels = [];
+    let others = [];
+    for (let var i = 0; i < names.len; ++i) {
+        let name = names[i];
+        if (!is_map(name) || is_hidden(name)) continue;
+        let n = level_number(name.slice(0, name.len - 4));
+        if (n == nil) {
+            others.push(name);
+            continue;
+        }
+
+        // By number, so that level10 comes after level2
+        let var k = levels.len;
+        while (k > 0 && levels[k - 1][0] > n) --k;
+        levels.insert(k, [n, name]);
+    }
+
+    let maps = [];
+    for (let var i = 0; i < levels.len; ++i) maps.push(levels[i][1]);
+    maps.append(others);
+    return maps;
+}
+
+// The name a map is listed under, such as LEVEL 2 or GLASS CANYON
+fun display_name(name) {
+    let base = name.slice(0, name.len - 4);
+    let n = level_number(base);
+    if (n != nil) return "LEVEL " + n.to_s();
+    return " ".join(base.split("_")).upper();
+}
+
+// --- Colors ---
+
+// A color part of the way from a to b, by t from 0 to 1
+fun mix(a, b, t) {
+    let var c = 0xFF_00_00_00;
+    for (let var s = 0; s <= 16; s += 8) {
+        let ca = (a >> s) & 0xFF;
+        let cb = (b >> s) & 0xFF;
+        c = c | ((ca + ((cb - ca).to_f() * t).floor()) << s);
+    }
+    return c;
+}
+
+// A color along a list of stops, each a position from 0 to 1 and a color
+fun gradient(stops, t) {
+    for (let var i = 1; i < stops.len; ++i) {
+        if (t <= stops[i][0] || i == stops.len - 1) {
+            let a = stops[i - 1];
+            let b = stops[i];
+            return mix(a[1], b[1], ((t - a[0]) / (b[0] - a[0])).clip(0.0, 1.0));
+        }
+    }
+    return stops[0][1];
+}
+
+// --- The fire ---
+
+// How many shades the fire is drawn in, from out to white hot
+let FIRE_SHADES = 48;
+
+let FIRE_STOPS = [
+    [0.0,  0x00_00_00],
+    [0.15, 0x3C_06_04],
+    [0.4,  0xA8_1C_08],
+    [0.62, 0xE6_62_10],
+    [0.84, 0xFF_BE_30],
+    [1.0,  0xFF_F6_D8]
+];
+
+// The most heat, out of 255, that a cell loses as it rises a row, which sets
+// how high the flames reach
+let FIRE_COOLING = 6;
+
+// How many patches of heat under the fire change each step
+let FIRE_PATCHES = 6;
+
+// Rows of cells at the bottom of the fire that are not drawn
+let FIRE_HIDDEN = 4;
+
+// Steps of the fire per second, whatever the frame rate
+let FIRE_RATE = 40.0;
+
+// How many random bytes are kept to pick from, a power of 2
+let NOISE_LEN = 4096;
+
+// The classic demo fire, on a grid of square cells across the bottom of the
+// screen. Patches of heat are fed in along the two rows under it, and each
+// step every cell takes the average of the cells under it, less a little
+// that it cools by, so that the heat rises and smooths out into flames.
+class Fire {
+    init(self, rng) {
+        let cell = FRAME_HEIGHT.idiv(180).max(1);
+        self.cell = cell;
+        self.cols = (FRAME_WIDTH + cell - 1).idiv(cell);
+        self.rows = (FRAME_HEIGHT * 2).idiv(3 * cell) + FIRE_HIDDEN;
+        self.rng = rng;
+
+        // A column either side stays cold, so that the edges need no checks
+        self.stride = self.cols + 2;
+        self.heat = ByteArray.with_size(self.stride * (self.rows + 2));
+
+        self.noise = ByteArray.with_size(NOISE_LEN);
+        for (let var i = 0; i < NOISE_LEN; ++i) self.noise[i] = rng.int(0, 256);
+
+        // The color for each heat from 0 to 255, in as many shades as the
+        // palette has, so that runs of one color are long
+        self.palette = [];
+        for (let var i = 0; i < FIRE_SHADES; ++i) {
+            self.palette.push(gradient(FIRE_STOPS, i.to_f() / (FIRE_SHADES - 1).to_f()));
+        }
+        self.colors = [];
+        for (let var v = 0; v < 256; ++v) self.colors.push(self.palette[(v * FIRE_SHADES) >> 8]);
+    }
+
+    step(self) {
+        let heat = self.heat;
+        let noise = self.noise;
+        let s = self.stride;
+        let cols = self.cols;
+        let var k = self.rng.int(0, NOISE_LEN);
+
+        // Turn a few patches along the two rows under the fire hot or cold.
+        // The rest stay as they were, which keeps each flame going a while.
+        let feed = self.rows * s;
+        for (let var i = 0; i < FIRE_PATCHES; ++i) {
+            let v = noise[k] < 190 ? 255 : 0;
+            let x0 = 1 + ((noise[(k + 1) & (NOISE_LEN - 1)] * cols) >> 8);
+            let x1 = (x0 + 2 + (noise[(k + 2) & (NOISE_LEN - 1)] & 7)).min(cols + 1);
+            k = (k + 3) & (NOISE_LEN - 1);
+            for (let var x = x0; x < x1; ++x) {
+                heat[feed + x] = v;
+                heat[feed + s + x] = v;
+            }
+        }
+
+        for (let var y = 0; y < self.rows; ++y) {
+            let row = y * s;
+            let below = row + s;
+            let below2 = below + s;
+            for (let var x = 1; x <= cols; ++x) {
+                let sum = heat[below + x - 1] + heat[below + x] + heat[below + x + 1] + heat[below2 + x];
+                let v = (sum >> 2) - ((noise[k] * FIRE_COOLING) >> 8);
+                k = (k + 1) & (NOISE_LEN - 1);
+                heat[row + x] = v.max(0);
+            }
+        }
+    }
+
+    // Fill the image: black above the fire, and the fire below. Each row
+    // of cells is filled in runs of one color, then copied down.
+    draw(self, img) {
+        let fb = img.bytes;
+        let width = img.width;
+        let cell = self.cell;
+        let cols = self.cols;
+        let heat = self.heat;
+        let colors = self.colors;
+
+        // The bottom rows are left off the screen, as the patches of heat
+        // fed in under them show through as notches
+        let shown = self.rows - FIRE_HIDDEN;
+        let top = FRAME_HEIGHT - shown * cell;
+        fb.fill_u32(0, top * width, colors[0]);
+
+        for (let var y = 0; y < shown; ++y) {
+            let start = (top + y * cell) * width;
+            let row = y * self.stride + 1;
+            let var x = 0;
+            while (x < cols) {
+                let c = colors[heat[row + x]];
+                let var e = x + 1;
+                while (e < cols && colors[heat[row + e]] == c) ++e;
+                let x0 = x * cell;
+                fb.fill_u32(start + x0, (e * cell).min(width) - x0, c);
+                x = e;
+            }
+            for (let var k = 1; k < cell; ++k) {
+                fb.memcpy((start + k * width) * 4, fb, start * 4, width * 4);
+            }
+        }
+    }
+}
+
+// --- Embers ---
+
+let MAX_EMBERS = 40;
+
+// Sparks thrown up out of the fire, which drift up and sideways as they cool
+class Embers {
+    init(self, rng, palette) {
+        self.rng = rng;
+        self.palette = palette;
+        self.size = FRAME_HEIGHT.idiv(240).max(1);
+        self.list = [];
+        self.wait = 0.0;
+    }
+
+    update(self, dt) {
+        let rng = self.rng;
+        self.wait = self.wait - dt;
+        while (self.wait <= 0.0 && self.list.len < MAX_EMBERS) {
+            self.wait = self.wait + rng.float(0.02, 0.12);
+            // Position, speed, time to live, and how long it had to start
+            let life = rng.float(1.2, 3.0);
+            self.list.push([
+                rng.float(0.0, FRAME_WIDTH.to_f()),
+                FRAME_HEIGHT.to_f() * rng.float(0.6, 0.85),
+                rng.float(-20.0, 20.0),
+                FRAME_HEIGHT.to_f() * rng.float(-0.25, -0.1),
+                life, life, rng.float(0.0, 6.28)
+            ]);
+        }
+        if (self.wait < 0.0) self.wait = 0.0;
+
+        for (let var i = self.list.len - 1; i >= 0; --i) {
+            let e = self.list[i];
+            e[4] = e[4] - dt;
+            if (e[4] <= 0.0) {
+                self.list.remove(i);
+                continue;
+            }
+            e[6] = e[6] + dt * 3.0;
+            e[0] = e[0] + (e[2] + e[6].sin() * 25.0) * dt;
+            e[1] = e[1] + e[3] * dt;
+        }
+    }
+
+    draw(self, img) {
+        let top = self.palette.len - 1;
+        for (let var i = 0; i < self.list.len; ++i) {
+            let e = self.list[i];
+            let x = e[0].floor();
+            let y = e[1].floor();
+            if (x < 0 || y < 0 || x + self.size > FRAME_WIDTH || y + self.size > FRAME_HEIGHT) continue;
+
+            // Cooling from yellow to dull red as it rises
+            let shade = (top.to_f() * (0.45 + 0.5 * e[4] / e[5])).floor();
+            img.fill_rect(x, y, self.size, self.size, self.palette[shade]);
+        }
+    }
+}
+
+// --- Runs ---
+
+// The runs of one color in an image, leaving out its blank pixels, each as a
+// row, a starting column, a length and a color
+fun image_runs(img) {
+    let bytes = img.bytes;
+    let width = img.width;
+    let runs = [];
+    for (let var y = 0; y < img.height; ++y) {
+        let row = y * width;
+        let var x = 0;
+        while (x < width) {
+            let c = bytes.get_u32(row + x);
+            let var e = x + 1;
+            while (e < width && bytes.get_u32(row + e) == c) ++e;
+            if (c != 0) {
+                runs.push(y); runs.push(x); runs.push(e - x); runs.push(c);
+            }
+            x = e;
+        }
+    }
+    return runs;
+}
+
+// Draw runs with the top left corner of the image they came from at (x, y)
+fun draw_runs(img, runs, x, y) {
+    let fb = img.bytes;
+    let width = img.width;
+    let height = img.height;
+    for (let var i = 0; i < runs.len; i += 4) {
+        let py = y + runs[i];
+        if (py < 0 || py >= height) continue;
+        let x0 = (x + runs[i + 1]).max(0);
+        let x1 = (x + runs[i + 1] + runs[i + 2]).min(width);
+        if (x1 > x0) fb.fill_u32(py * width + x0, x1 - x0, runs[i + 3]);
+    }
+}
+
+// --- The title ---
+
+let TITLE_OUTLINE = 0xFF_2C_08_04;
+let TITLE_SHADOW = 0xFF_00_00_00;
+let WHITE = 0xFF_FF_FF_FF;
+let BLACK = 0xFF_00_00_00;
+
+// Bold block letters for the title, with strokes two blocks wide
+let TITLE_GLYPHS = {
+    "T": [
+        "########",
+        "########",
+        "...##...",
+        "...##...",
+        "...##...",
+        "...##...",
+        "...##...",
+        "...##...",
+        "...##..."
+    ],
+    "R": [
+        "#######.",
+        "########",
+        "##....##",
+        "##....##",
+        "########",
+        "#######.",
+        "##...##.",
+        "##....##",
+        "##....##"
+    ],
+    "E": [
+        "########",
+        "########",
+        "##......",
+        "##......",
+        "######..",
+        "##......",
+        "##......",
+        "########",
+        "########"
+    ],
+    "M": [
+        "##....##",
+        "###..###",
+        "########",
+        "##.##.##",
+        "##....##",
+        "##....##",
+        "##....##",
+        "##....##",
+        "##....##"
+    ],
+    "O": [
+        ".######.",
+        "########",
+        "##....##",
+        "##....##",
+        "##....##",
+        "##....##",
+        "##....##",
+        "########",
+        ".######."
+    ]
+};
+
+// Blocks between letters
+let TITLE_SPACING = 2;
+
+// Steps of the fire on the letters per second, slower than the one behind
+let TITLE_RATE = FIRE_RATE / 3.0;
+
+// Fire cells across each block of a letter
+let TITLE_SUB = 4;
+
+// Rows of fire cells above the letters, for the flames off their tops
+let TITLE_ABOVE = 10;
+
+// The most heat, out of 255, that a cell off the letters loses as it rises a
+// row, which keeps the flames off them short
+let TITLE_COOLING = 22;
+
+// The most heat a cell on a letter loses as it rises a row, and the least it
+// keeps, so that the parts with nothing under them, such as the bar of the
+// T, still burn
+let FACE_COOLING = 8;
+let FACE_FLOOR = 110;
+
+// Out of 256, how likely a cell on a letter is to flare up white hot each
+// step. The flares rise as streaks and leave the tops of the letters as
+// flames.
+let FLARE_CHANCE = 8;
+
+// Heat under which a flame off the letters is not drawn
+let FLAME_MIN = 56;
+
+// How bright the odd rows of the screen are, as scanlines, and how often a
+// brighter band sweeps down the title, and in how many seconds
+let SCANLINE_LEVEL = 0.6;
+let SWEEP_PERIOD = 3.0;
+let SWEEP_TIME = 0.8;
+
+// Kinds of fire cell: off the letters, on their faces, and on the faces along
+// the lit and shaded edges of their blocks
+let CELL_OUT = 0;
+let CELL_FACE = 1;
+let CELL_LIGHT = 2;
+let CELL_DARK = 3;
+
+// Levels the cells are drawn at, on the rows of the screen
+let LEVEL_NORMAL = 0;
+let LEVEL_DIM = 1;
+let LEVEL_BRIGHT = 2;
+
+// Text in the title letters, burning. Each block of a letter is a square of
+// fire cells, which take in heat at random, and in more from under the
+// letters, and pass it up and off their tops as flames. The blocks are lit
+// along their top and left edges and shaded along the others, and the
+// letters have a dark outline and a drop shadow, which stay the same and
+// are kept as runs.
+class Title {
+    init(self, text, fc, rng) {
+        // Which blocks are filled, across the whole text
+        let gh = TITLE_GLYPHS["T"].len;
+        let rows = [];
+        for (let var j = 0; j < gh; ++j) rows.push("");
+        for (let var c = 0; c < text.len; ++c) {
+            let glyph = TITLE_GLYPHS[text.char_at(c)];
+            for (let var j = 0; j < gh; ++j) {
+                if (c > 0) rows[j] = rows[j] + ".".rpad(TITLE_SPACING, ".");
+                rows[j] = rows[j] + glyph[j];
+            }
+        }
+        let gw = rows[0].len;
+        fun lit(i, j) {
+            if (i < 0 || j < 0 || i >= gw || j >= gh) return false;
+            return rows[j].char_at(i) == "#";
+        }
+
+        // Fire cells are fc pixels across, with the letters' tops TITLE_ABOVE
+        // cells down
+        let cell = fc * TITLE_SUB;
+        let outline = fc;
+        let shadow = fc * 2;
+        let top = outline + TITLE_ABOVE * fc;
+        self.fc = fc;
+        self.left = outline;
+        self.top = outline;
+        self.width = gw * cell + outline * 2 + shadow;
+        self.height = top + gh * cell + outline + shadow;
+
+        let back = Image(self.width, self.height);
+        let pad = cell + outline * 2;
+        for (let var j = 0; j < gh; ++j) {
+            for (let var i = 0; i < gw; ++i) {
+                if (lit(i, j)) back.fill_rect(i * cell + shadow, top - outline + j * cell + shadow, pad, pad, TITLE_SHADOW);
+            }
+        }
+        self.shadow_runs = image_runs(back);
+        back.clear(0);
+        for (let var j = 0; j < gh; ++j) {
+            for (let var i = 0; i < gw; ++i) {
+                if (lit(i, j)) back.fill_rect(i * cell, top - outline + j * cell, pad, pad, TITLE_OUTLINE);
+            }
+        }
+        self.outline_runs = image_runs(back);
+
+        // The fire, with a cold column either side and two rows under it
+        self.rng = rng;
+        self.cols = gw * TITLE_SUB;
+        self.rows = TITLE_ABOVE + gh * TITLE_SUB;
+        self.stride = self.cols + 2;
+        self.heat = ByteArray.with_size(self.stride * (self.rows + 2));
+        self.kinds = ByteArray.with_size(self.stride * self.rows);
+        self.noise = ByteArray.with_size(NOISE_LEN);
+        for (let var i = 0; i < NOISE_LEN; ++i) self.noise[i] = rng.int(0, 256);
+
+        let last = TITLE_SUB - 1;
+        for (let var fy = TITLE_ABOVE; fy < self.rows; ++fy) {
+            let j = (fy - TITLE_ABOVE).idiv(TITLE_SUB);
+            let sy = (fy - TITLE_ABOVE) % TITLE_SUB;
+            for (let var fx = 0; fx < self.cols; ++fx) {
+                let i = fx.idiv(TITLE_SUB);
+                let sx = fx % TITLE_SUB;
+                if (!lit(i, j)) continue;
+
+                // Where a lit edge meets a shaded one, the corner is split on
+                // the diagonal
+                let light = (sy == 0 && !lit(i, j - 1)) || (sx == 0 && !lit(i - 1, j));
+                let dark = (sy == last && !lit(i, j + 1)) || (sx == last && !lit(i + 1, j));
+                let var kind = CELL_FACE;
+                if (light && (!dark || sx + sy < last)) kind = CELL_LIGHT;
+                else if (dark) kind = CELL_DARK;
+                self.kinds[fy * self.stride + fx + 1] = kind;
+            }
+        }
+
+        // The rows under the letters are white hot under their feet
+        let feed = self.rows * self.stride;
+        for (let var fx = 0; fx < self.cols; ++fx) {
+            if (!lit(fx.idiv(TITLE_SUB), gh - 1)) continue;
+            self.heat[feed + fx + 1] = 255;
+            self.heat[feed + self.stride + fx + 1] = 255;
+        }
+
+        // The color of a cell by its kind, the level it is drawn at, and its
+        // heat, or 0 where nothing is drawn. The faces burn from the middle
+        // of the fire's colors up.
+        let palette = [];
+        for (let var i = 0; i < FIRE_SHADES; ++i) {
+            palette.push(gradient(FIRE_STOPS, i.to_f() / (FIRE_SHADES - 1).to_f()));
+        }
+        let lowest = (FIRE_SHADES * 2).idiv(5);
+        self.tables = [];
+        for (let var kind = CELL_OUT; kind <= CELL_DARK; ++kind) {
+            for (let var level = LEVEL_NORMAL; level <= LEVEL_BRIGHT; ++level) {
+                let table = [];
+                for (let var v = 0; v < 256; ++v) {
+                    let var c = 0;
+                    if (kind == CELL_OUT) {
+                        if (v >= FLAME_MIN) c = palette[(v * FIRE_SHADES) >> 8];
+                    } else {
+                        c = palette[lowest + ((v * (FIRE_SHADES - lowest)) >> 8)];
+                        if (kind == CELL_LIGHT) c = mix(c, WHITE, 0.35);
+                        if (kind == CELL_DARK) c = mix(c, BLACK, 0.35);
+                    }
+                    if (c != 0 && level == LEVEL_DIM) c = mix(c, BLACK, 1.0 - SCANLINE_LEVEL);
+                    if (c != 0 && level == LEVEL_BRIGHT) c = mix(c, WHITE, 0.45);
+                    table.push(c);
+                }
+                self.tables.push(table);
+            }
+        }
+        self.runs = [];
+    }
+
+    // Each cell takes the average of the cells under it, and cools a little.
+    // Those on the letters cool less, and now and then flare up.
+    step(self) {
+        let heat = self.heat;
+        let kinds = self.kinds;
+        let noise = self.noise;
+        let s = self.stride;
+        let cols = self.cols;
+        let var k = self.rng.int(0, NOISE_LEN);
+
+        for (let var y = 0; y < self.rows; ++y) {
+            let row = y * s;
+            let below = row + s;
+            let below2 = below + s;
+            for (let var x = 1; x <= cols; ++x) {
+                let avg = (heat[below + x - 1] + heat[below + x] + heat[below + x + 1] + heat[below2 + x]) >> 2;
+                let r = noise[k];
+                k = (k + 1) & (NOISE_LEN - 1);
+                if (kinds[row + x] == CELL_OUT) heat[row + x] = (avg - ((r * TITLE_COOLING) >> 8)).max(0);
+                else if (r < FLARE_CHANCE) heat[row + x] = 255;
+                else heat[row + x] = (avg - ((r * FACE_COOLING) >> 8)).max(FACE_FLOOR);
+            }
+        }
+    }
+
+    // Draw with the top left corner at (x, y): the shadow, the flames, the
+    // outline and then the faces of the letters
+    draw(self, img, x, y, t) {
+        let phase = t - (t / SWEEP_PERIOD).floor().to_f() * SWEEP_PERIOD;
+        let band = self.fc * 4;
+        let sweep = y - band + ((phase / SWEEP_TIME) * (self.height + band).to_f()).floor();
+
+        draw_runs(img, self.shadow_runs, x, y);
+        self.draw_cells(img, x, y, false, sweep, sweep + band);
+        draw_runs(img, self.outline_runs, x, y);
+        self.draw_cells(img, x, y, true, sweep, sweep + band);
+    }
+
+    // Draw either the cells off the letters or those on their faces. Each
+    // row of cells is gathered into runs of one color, which are drawn on
+    // each row of pixels in it, dimmed on the odd rows of the screen and
+    // brightened where the sweep is.
+    draw_cells(self, img, x, y, faces, sweep0, sweep1) {
+        let fb = img.bytes;
+        let width = img.width;
+        let height = img.height;
+        let fc = self.fc;
+        let s = self.stride;
+        let cols = self.cols;
+        let heat = self.heat;
+        let kinds = self.kinds;
+        let tables = self.tables;
+        let runs = self.runs;
+        let ox = x + self.left - fc;
+
+        for (let var fy = 0; fy < self.rows; ++fy) {
+            let row = fy * s;
+            runs.resize(0, nil);
+            let var cx = 1;
+            while (cx <= cols) {
+                let kind = kinds[row + cx];
+                let h = heat[row + cx];
+                let c = tables[kind * 3][h];
+                if (c == 0 || (kind != CELL_OUT) != faces) {
+                    ++cx;
+                    continue;
+                }
+                let var e = cx + 1;
+                while (e <= cols && kinds[row + e] == kind && tables[kind * 3][heat[row + e]] == c) ++e;
+                runs.push(cx); runs.push(e); runs.push(kind); runs.push(h);
+                cx = e;
+            }
+            if (runs.len == 0) continue;
+
+            let py0 = y + self.top + fy * fc;
+            for (let var py = py0; py < py0 + fc; ++py) {
+                if (py < 0 || py >= height) continue;
+                let in_sweep = py >= sweep0 && py < sweep1;
+                let var level = in_sweep ? LEVEL_BRIGHT : LEVEL_NORMAL;
+                if ((py & 1) == 1) level = in_sweep ? LEVEL_NORMAL : LEVEL_DIM;
+                let start = py * width;
+                for (let var i = 0; i < runs.len; i += 4) {
+                    let x0 = (ox + runs[i] * fc).max(0);
+                    let x1 = (ox + runs[i + 1] * fc).min(width);
+                    if (x1 > x0) fb.fill_u32(start + x0, x1 - x0, tables[runs[i + 2] * 3 + level][runs[i + 3]]);
+                }
+            }
+        }
+    }
+}
+
+// --- Text ---
+
+// Text drawn bold, by drawing it again a pixel or two over, with a dark edge
+// all around so that it reads over the fire. It is made once and kept as runs.
+class TextSprite {
+    init(self, text, font, dark) {
+        let bold = (font.scale * 2).idiv(3).max(1);
+        let edge = font.scale.idiv(2) + 1;
+        self.edge = edge;
+        self.text_w = font.text_width(text) + bold;
+
+        let img = Image(self.text_w + edge * 2, font.char_h + edge * 2);
+        for (let var dy = 0 - edge; dy <= edge; ++dy) {
+            for (let var dx = 0 - edge; dx <= edge + bold; ++dx) dark.draw_text(img, edge + dx, edge + dy, text);
+        }
+        for (let var b = 0; b <= bold; ++b) font.draw_text(img, edge + b, edge, text);
+        self.runs = image_runs(img);
+    }
+
+    // Draw with the top left corner of the text at (x, y)
+    draw(self, img, x, y) {
+        draw_runs(img, self.runs, x - self.edge, y - self.edge);
+    }
+}
+
+// --- The menu ---
+
+let ITEM_COLOR = 0xFF_D8_CC_B8;
+let SELECTED_COLOR = 0xFF_FF_E0_70;
+let MARKER_COLOR = 0xFF_FF_80_20;
+let HINT_COLOR = 0xFF_D8_CC_B8;
+let HINT = "UP/DOWN TO CHOOSE    ENTER TO PLAY    ESCAPE TO QUIT";
+
+// How loud the tick of moving through the list is
+let TICK_GAIN = 0.5;
+
+class Menu {
+    init(self, maps) {
+        self.maps = maps;
+        self.names = [];
+        for (let var i = 0; i < maps.len; ++i) self.names.push(display_name(maps[i]));
+
+        let rng = Xoshiro128(($time_epoch() * 1000.0).floor());
+        self.fire = Fire(rng);
+        self.embers = Embers(rng, self.fire.palette);
+        self.fire_time = 0.0;
+        self.title_time = 0.0;
+        self.time = 0.0;
+
+        // Whole pixels per font pixel, so the glyphs stay crisp
+        let item_scale = (FRAME_HEIGHT * 3).idiv(720).max(1);
+        let hint_scale = (FRAME_HEIGHT * 2).idiv(720).max(1);
+        let item_font = PixelFont(item_scale, ITEM_COLOR, nil);
+        let selected_font = PixelFont(item_scale, SELECTED_COLOR, nil);
+        let marker_font = PixelFont(item_scale, MARKER_COLOR, nil);
+        let item_dark = PixelFont(item_scale, BLACK, nil);
+        let hint_font = PixelFont(hint_scale, HINT_COLOR, nil);
+        let hint_dark = PixelFont(hint_scale, BLACK, nil);
+
+        self.items = [];
+        self.selected_items = [];
+        for (let var i = 0; i < maps.len; ++i) {
+            self.items.push(TextSprite(self.names[i], item_font, item_dark));
+            self.selected_items.push(TextSprite(self.names[i], selected_font, item_dark));
+        }
+        self.left_marker = TextSprite(">", marker_font, item_dark);
+        self.right_marker = TextSprite("<", marker_font, item_dark);
+        self.up_arrow = TextSprite("↑", marker_font, item_dark);
+        self.down_arrow = TextSprite("↓", marker_font, item_dark);
+        self.hint = TextSprite(HINT, hint_font, hint_dark);
+        self.char_w = item_font.char_w;
+
+        let fc = (FRAME_HEIGHT * 3).idiv(720).max(1);
+        self.title = Title("TREMOR", fc, rng);
+        self.title_x = (FRAME_WIDTH - self.title.width).idiv(2);
+        self.title_y = (FRAME_HEIGHT.idiv(20) - TITLE_ABOVE * fc).max(0);
+
+        // As many items as fit between the title and the hint, scrolled to
+        // keep the selected one in view if they don't all fit
+        self.line_h = item_font.char_h;
+        self.hint_y = FRAME_HEIGHT - hint_font.char_h * 2;
+        self.list_y = self.title_y + self.title.height + self.line_h.idiv(2);
+        self.visible = ((self.hint_y - self.list_y).idiv(self.line_h) - 1).clip(1, maps.len);
+        self.list_y = self.list_y + (self.hint_y - self.list_y - self.visible * self.line_h).idiv(2);
+
+        self.selected = 0;
+        self.first = 0;
+    }
+
+    // Select a map by its place in the list, wrapping around the ends, and
+    // say whether that moved the selection
+    select(self, i) {
+        let n = self.maps.len;
+        let before = self.selected;
+        self.selected = (i % n + n) % n;
+        if (self.selected < self.first) self.first = self.selected;
+        if (self.selected >= self.first + self.visible) self.first = self.selected - self.visible + 1;
+        return self.selected != before;
+    }
+
+    // The item under a point on the screen, or nil
+    item_at(self, x, y) {
+        if (y < self.list_y) return nil;
+        let i = (y - self.list_y).idiv(self.line_h);
+        if (i >= self.visible) return nil;
+        return self.first + i;
+    }
+
+    update(self, dt) {
+        self.time = self.time + dt;
+
+        // In whole steps, so that the flames rise as fast at any frame rate
+        self.fire_time = (self.fire_time + dt).min(0.25);
+        while (self.fire_time >= 1.0 / FIRE_RATE) {
+            self.fire.step();
+            self.fire_time = self.fire_time - 1.0 / FIRE_RATE;
+        }
+        self.title_time = (self.title_time + dt).min(0.25);
+        while (self.title_time >= 1.0 / TITLE_RATE) {
+            self.title.step();
+            self.title_time = self.title_time - 1.0 / TITLE_RATE;
+        }
+        self.embers.update(dt);
+    }
+
+    draw(self, img) {
+        self.fire.draw(img);
+        self.embers.draw(img);
+        self.title.draw(img, self.title_x, self.title_y, self.time);
+
+        for (let var k = 0; k < self.visible; ++k) {
+            let i = self.first + k;
+            let y = self.list_y + k * self.line_h;
+            let item = self.items[i];
+            let x = (FRAME_WIDTH - item.text_w).idiv(2);
+
+            if (i == self.selected) {
+                self.selected_items[i].draw(img, x, y);
+
+                // Markers either side, swaying in and out
+                let gap = self.char_w * 2 + (2.0 * (self.time * 5.0).sin()).floor();
+                self.left_marker.draw(img, x - gap, y);
+                self.right_marker.draw(img, x + item.text_w + gap - self.right_marker.text_w, y);
+            } else {
+                item.draw(img, x, y);
+            }
+        }
+
+        // Arrows where there are more maps above or below
+        let ax = (FRAME_WIDTH - self.up_arrow.text_w).idiv(2);
+        if (self.first > 0) {
+            self.up_arrow.draw(img, ax, self.list_y - self.line_h);
+        }
+        if (self.first + self.visible < self.maps.len) {
+            self.down_arrow.draw(img, ax, self.list_y + self.visible * self.line_h);
+        }
+
+        self.hint.draw(img, (FRAME_WIDTH - self.hint.text_w).idiv(2), self.hint_y);
+    }
+}
+
+// Show the maps in a directory until the player picks one, and return its
+// path, or nil if they quit
+fun run_menu(window, img, dir) {
+    let maps = list_maps(dir);
+    if (maps == nil || maps.len == 0) {
+        $println("no maps found in " + dir + ", run from the repository root or give a map file");
+        return nil;
+    }
+
+    let menu = Menu(maps);
+    let var last = $time_monotonic();
+    loop {
+        let now = $time_monotonic();
+        let dt = (now - last).min(0.1);
+        last = now;
+
+        loop {
+            let msg = $actor_poll();
+            if (msg == nil) break;
+            if (!(msg instanceof UIEvent)) continue;
+
+            if (msg.kind == 'CLOSE_WINDOW') return nil;
+            if (msg.kind == 'KEY_DOWN') {
+                let key = msg.key;
+                if (key == 'ESCAPE') return nil;
+                let var moved = false;
+                if (key == 'UP' || key == 'W') moved = menu.select(menu.selected - 1);
+                if (key == 'DOWN' || key == 'S') moved = menu.select(menu.selected + 1);
+                if (moved) play_sound("tick", TICK_GAIN, 0.0);
+                if (key == 'RETURN' || key == 'SPACE') return dir + maps[menu.selected];
+            }
+            else if (msg.kind == 'MOUSE_MOVE') {
+                let i = menu.item_at(msg.x, msg.y);
+                if (i != nil && menu.select(i)) play_sound("tick", TICK_GAIN, 0.0);
+            }
+            else if (msg.kind == 'MOUSE_DOWN' && msg.button == 'LEFT') {
+                let i = menu.item_at(msg.x, msg.y);
+                if (i != nil) return dir + maps[i];
+            }
+        }
+
+        menu.update(dt);
+        menu.draw(img);
+        $window_draw_frame(window, img.bytes);
+    }
+}
