@@ -9,15 +9,18 @@
 
 from pixelfont import PixelFont;
 
+// Texels per pixel of the font, which leaves room to smooth its curves
+let SUB = 2;
+
 // The texture, and the most of it a screen shows, 4:3. A wider screen shows
 // fewer rows of it, so that its texels stay square.
-let SCREEN_W = 256;
-let SCREEN_H = 256;
-let SCREEN_SHOWN = 192;
+let SCREEN_W = 256 * SUB;
+let SCREEN_H = 256 * SUB;
+let SCREEN_SHOWN = 192 * SUB;
 
 // Character cells, in texels, and the grid of them, with a margin around it
-let CELL_W = 7;
-let CELL_H = 12;
+let CELL_W = 7 * SUB;
+let CELL_H = 12 * SUB;
 let SCREEN_COLS = 35;
 let SCREEN_ROWS = 15;
 let MARGIN_X = (SCREEN_W - SCREEN_COLS * CELL_W).idiv(2);
@@ -81,37 +84,86 @@ fun dim_color(c, k) {
 // Only the shapes of the glyphs are used, as runs of lit pixels
 let font = PixelFont(1, 0xFF_FF_FF_FF, nil);
 
-// Coverage, out of 255, of an empty pixel in the step of a diagonal stroke
-let STEP_COVERAGE = 110;
+// Every one-pixel step of a diagonal stroke is cut to a 45 degree edge: the
+// empty pixel in the step is filled up to the line between the corners of
+// its lit neighbours. A pixel can have such a notch toward each of its four
+// corners, bit d for the corner toward x - 1 or x + 1 by bit 0 of d, and
+// y - 1 or y + 1 by bit 1. This is the coverage, out of 255, of each texel of
+// the pixel for each set of notches, from 8 by 8 samples per texel.
+let NOTCH_SAMPLES = 8;
+let notch_coverage = Array.with_size(16 * SUB * SUB, 0);
+for (let var notches = 1; notches < 16; ++notches) {
+    for (let var t = 0; t < SUB * SUB; ++t) {
+        let var n = 0;
+        for (let var s = 0; s < NOTCH_SAMPLES * NOTCH_SAMPLES; ++s) {
+            let u = ((t % SUB) * NOTCH_SAMPLES + s % NOTCH_SAMPLES).to_f() + 0.5;
+            let v = (t.idiv(SUB) * NOTCH_SAMPLES + s.idiv(NOTCH_SAMPLES)).to_f() + 0.5;
+            let span = (SUB * NOTCH_SAMPLES).to_f();
+            let var w = 0;
+            for (let var d = 0; d < 4; ++d) {
+                if (((notches >> d) & 1) == 0) continue;
+                // How far the sample is from the corner shared by the lit
+                // neighbours, in pixels along each axis. A sample on the
+                // edge counts half.
+                let cu = (d & 1) == 0 ? u / span : 1.0 - u / span;
+                let cv = (d & 2) == 0 ? v / span : 1.0 - v / span;
+                if (cu + cv <= 1.0) w = w + (cu + cv < 1.0 ? 2 : 1);
+            }
+            n = n + w.min(2);
+        }
+        let total = 2 * NOTCH_SAMPLES * NOTCH_SAMPLES;
+        notch_coverage[notches * SUB * SUB + t] = (n * 255 + total.idiv(2)).idiv(total);
+    }
+}
 
-// The coverage of each texel of a glyph's cell. Lit pixels are fully covered,
-// and the empty pixels in the steps of diagonal strokes partly, which smooths
-// them.
+// The coverage of each texel of a glyph's cell, out of 255, made on first use
+// and shared by every screen
+let glyph_masks = {};
 fun glyph_mask(ch) {
-    let lit = Array.with_size(CELL_W * CELL_H, 0);
+    let cached = glyph_masks.get_or(ch, nil);
+    if (cached != nil) return cached;
+
+    let pw = CELL_W.idiv(SUB);
+    let ph = CELL_H.idiv(SUB);
+    let lit = Array.with_size(pw * ph, false);
     let runs = font.glyph(ch);
     for (let var i = 0; i < runs.len; i += 3) {
-        for (let var k = 0; k < runs[i + 2]; ++k) lit[runs[i] * CELL_W + runs[i + 1] + k] = 255;
+        for (let var k = 0; k < runs[i + 2]; ++k) lit[runs[i] * pw + runs[i + 1] + k] = true;
     }
 
     let mask = Array.with_size(CELL_W * CELL_H, 0);
-    for (let var y = 0; y < CELL_H; ++y) {
-        for (let var x = 0; x < CELL_W; ++x) {
-            let var c = lit[y * CELL_W + x];
-            // An empty pixel with lit neighbours on two perpendicular sides,
-            // but not between them, so inside corners stay sharp
-            for (let var d = 0; d < 4 && c == 0; ++d) {
-                let hx = (d & 1) == 0 ? x - 1 : x + 1;
-                let vy = (d & 2) == 0 ? y - 1 : y + 1;
-                if (hx < 0 || hx >= CELL_W || vy < 0 || vy >= CELL_H) continue;
-                if (lit[y * CELL_W + hx] != 0 && lit[vy * CELL_W + x] != 0 && lit[vy * CELL_W + hx] == 0) {
-                    c = STEP_COVERAGE;
+    for (let var y = 0; y < ph; ++y) {
+        for (let var x = 0; x < pw; ++x) {
+            let var notches = 0;
+            if (lit[y * pw + x]) {
+                notches = -1;
+            } else {
+                // A notch where the pixel has lit neighbours on two
+                // perpendicular sides, but not between them, so that inside
+                // corners stay sharp
+                for (let var d = 0; d < 4; ++d) {
+                    let hx = (d & 1) == 0 ? x - 1 : x + 1;
+                    let vy = (d & 2) == 0 ? y - 1 : y + 1;
+                    if (hx < 0 || hx >= pw || vy < 0 || vy >= ph) continue;
+                    if (lit[y * pw + hx] && lit[vy * pw + x] && !lit[vy * pw + hx]) notches = notches | (1 << d);
                 }
             }
-            mask[y * CELL_W + x] = c;
+            if (notches == 0) continue;
+            for (let var t = 0; t < SUB * SUB; ++t) {
+                let c = notches < 0 ? 255 : notch_coverage[notches * SUB * SUB + t];
+                mask[(y * SUB + t.idiv(SUB)) * CELL_W + x * SUB + t % SUB] = c;
+            }
         }
     }
+
+    glyph_masks[ch] = mask;
     return mask;
+}
+
+// Whether a line of texels is one of the dim scanlines, every other line of
+// the font's pixels
+fun dim_line(y) {
+    return (y.idiv(SUB) & 1) != 0;
 }
 
 // Blend from colour a to colour b by k out of 255
@@ -126,8 +178,8 @@ fun mix_color(a, b, k) {
 }
 
 // A character's cell as it shows on a screen, its texels ready to copy, made
-// on first use. Cells are an even number of texels high, so a line of a cell
-// is always dim or always not on a given screen.
+// on first use. Cells are an even number of scanlines high, so a line of a
+// cell is always dim or always not on a given screen.
 fun screen_cell(t, ch) {
     let cached = t.cells.get_or(ch, nil);
     if (cached != nil) return cached;
@@ -135,9 +187,9 @@ fun screen_cell(t, ch) {
     let mask = glyph_mask(ch);
     let cell = ByteArray.with_size(CELL_W * CELL_H * 4);
     for (let var y = 0; y < CELL_H; ++y) {
-        let even = ((t.margin_y + y) & 1) == 0;
-        let fg = even ? t.color : t.color_dim;
-        let bg = even ? t.bg : t.bg_dim;
+        let dim = dim_line(t.margin_y + y);
+        let fg = dim ? t.color_dim : t.color;
+        let bg = dim ? t.bg_dim : t.bg;
         for (let var x = 0; x < CELL_W; ++x) {
             cell.set_u32(y * CELL_W + x, mix_color(bg, fg, mask[y * CELL_W + x]));
         }
@@ -150,7 +202,7 @@ fun screen_cell(t, ch) {
 fun fill_rows(t, x, y, w, h, color, color_dim) {
     let bytes = t.base;
     for (let var py = y; py < y + h; ++py) {
-        bytes.fill_u32(py * SCREEN_W + x, w, (py & 1) == 0 ? color : color_dim);
+        bytes.fill_u32(py * SCREEN_W + x, w, dim_line(py) ? color_dim : color);
     }
 }
 
@@ -181,7 +233,7 @@ fun screen_cursor(t, col, row, on) {
         screen_char(t, col, row, nil);
         return;
     }
-    fill_rows(t, MARGIN_X + col * CELL_W, t.margin_y + row * CELL_H, CELL_W - 1, CELL_H - 1, t.color, t.color_dim);
+    fill_rows(t, MARGIN_X + col * CELL_W, t.margin_y + row * CELL_H, CELL_W - SUB, CELL_H - SUB, t.color, t.color_dim);
 }
 
 // Move every line up by one, leaving the last empty
