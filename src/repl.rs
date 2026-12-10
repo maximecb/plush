@@ -76,8 +76,8 @@ pub fn run()
         let mut vm_ref = vm.lock().unwrap();
         let prog = vm_ref.prog_mut();
 
-        let mut input = Lexer::new(&src, &src_name);
-        let unit_fn = match parse_unit(&mut input, prog) {
+        let parsed = Lexer::new(&src, &src_name).and_then(|mut input| parse_unit(&mut input, prog));
+        let unit_fn = match parsed {
             Ok(unit_fn) => unit_fn,
             Err(err) => {
                 // Keep reading lines if the entry is incomplete

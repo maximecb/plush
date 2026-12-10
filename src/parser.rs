@@ -1550,7 +1550,7 @@ pub fn parse_unit(input: &mut Lexer, prog: &mut Program) -> Result<FunId, ParseE
 
         // Standard library modules are baked into the binary
         let mut input = match crate::libstd::get_source(&import.full_path) {
-            Some(src) => Lexer::new(src, &import.full_path),
+            Some(src) => Lexer::new(src, &import.full_path)?,
             None => Lexer::from_file(&import.full_path)?
         };
 
@@ -1701,7 +1701,7 @@ pub fn parse_program(input: &mut Lexer) -> Result<Program, ParseError>
 
 pub fn parse_str(src: &str) -> Result<Program, ParseError>
 {
-    let mut input = Lexer::new(&src, "");
+    let mut input = Lexer::new(&src, "")?;
     parse_program(&mut input)
 }
 
@@ -1725,22 +1725,22 @@ mod tests
     fn parse_ok(src: &str)
     {
         dbg!(src);
-        let mut input = Lexer::new(&src, "");
+        let mut input = Lexer::new(&src, "").unwrap();
         parse_program(&mut input).unwrap();
     }
 
     fn parse_fails(src: &str)
     {
         dbg!(src);
-        let mut input = Lexer::new(&src, "");
-        assert!(parse_program(&mut input).is_err());
+        let result = Lexer::new(&src, "").and_then(|mut input| parse_program(&mut input));
+        assert!(result.is_err());
     }
 
     fn parse_fails_with(src: &str, msg: &str)
     {
         dbg!(src);
-        let mut input = Lexer::new(&src, "");
-        let err = parse_program(&mut input).unwrap_err();
+        let result = Lexer::new(&src, "").and_then(|mut input| parse_program(&mut input));
+        let err = result.unwrap_err();
         assert_eq!(err.msg, msg);
     }
 
@@ -1764,7 +1764,7 @@ mod tests
         parse_fails_with("1;", msg);
         parse_fails_with("1; ", msg);
         parse_fails_with(" \"foobar\";", msg);
-        parse_fails_with("'foo\tbar\nbif';", msg);
+        parse_fails_with("'foo\\tbar\nbif';", msg);
         parse_fails_with("1_000_000;", msg);
         parse_fails_with("+3;", msg);
         parse_fails_with("+3.5;", msg);
@@ -1999,7 +1999,7 @@ mod tests
         );
         parse_fails("let first = || {}; fun first() {}");
 
-        let mut input = Lexer::new("fun first() {}\nfun first() {}", "src");
+        let mut input = Lexer::new("fun first() {}\nfun first() {}", "src").unwrap();
         let err = parse_program(&mut input).unwrap_err();
         assert_eq!(err.pos.line_no(), 2);
         assert_eq!(err.pos.col_no(), 1);

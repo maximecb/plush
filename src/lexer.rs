@@ -195,13 +195,97 @@ pub fn is_reserved(ident: &str) -> bool
     )
 }
 
+/// Check that the source only contains characters we accept, and return
+/// the byte offset and description of the first one that isn't.
+/// Only ASCII is accepted outside of strings and comments, which the
+/// lexer checks separately. Here we reject control characters other than
+/// tabs and newlines, and invisible or bidirectional characters, which
+/// can make code look different from how it runs (CVE-2021-42574)
+fn check_chars(src: &[u8]) -> Result<(), (usize, String)>
+{
+    let mut idx = 0;
+
+    while idx < src.len() {
+        let b = src[idx];
+
+        // Fast path for printable ASCII
+        if b >= 0x20 && b < 0x7F {
+            idx += 1;
+            continue;
+        }
+
+        match b {
+            b'\t' | b'\n' => {
+                idx += 1;
+                continue;
+            }
+
+            // Accept \r only as part of a \r\n line ending
+            b'\r' => {
+                if src.get(idx + 1) != Some(&b'\n') {
+                    return Err((idx, "carriage return not followed by a newline".to_string()));
+                }
+                idx += 2;
+                continue;
+            }
+
+            _ => {}
+        }
+
+        // Length of the UTF-8 sequence. The input is valid UTF-8
+        let len = match b {
+            0x00..=0x7F => 1,
+            0xC0..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            _ => 4,
+        };
+
+        // The forbidden characters have fixed UTF-8 encodings
+        let seq = &src[idx..idx + len];
+        let forbidden = match seq {
+            // C0 controls and DEL
+            [0x00..=0x1F] | [0x7F] => true,
+            // C1 controls, U+0080 to U+009F
+            [0xC2, 0x80..=0x9F] => true,
+            // Arabic letter mark, U+061C
+            [0xD8, 0x9C] => true,
+            // Zero-width chars and LRM/RLM, U+200B to U+200F
+            [0xE2, 0x80, 0x8B..=0x8F] => true,
+            // Bidi embeddings and overrides, U+202A to U+202E
+            [0xE2, 0x80, 0xAA..=0xAE] => true,
+            // Word joiner, U+2060, and bidi isolates, U+2066 to U+2069
+            [0xE2, 0x81, 0xA0] | [0xE2, 0x81, 0xA6..=0xA9] => true,
+            // Zero-width no-break space / byte order mark, U+FEFF
+            [0xEF, 0xBB, 0xBF] => true,
+            // Tag characters, U+E0000 to U+E007F
+            [0xF3, 0xA0, 0x80..=0x81, _] => true,
+            _ => false,
+        };
+
+        if forbidden {
+            // Safe because the input is valid UTF-8 and seq is one char
+            let ch = std::str::from_utf8(seq).unwrap().chars().next().unwrap();
+            let msg = format!(
+                "character U+{:04X} is not allowed in source code, use an escape sequence in strings",
+                ch as u32
+            );
+            return Err((idx, msg));
+        }
+
+        idx += len;
+    }
+
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct Lexer
 {
-    // Lexer string to be parsed
-    input: Vec<char>,
+    // Source text. Outside of strings and comments it must be ASCII,
+    // so the lexer works on bytes
+    input: String,
 
-    // Current index in the input string
+    // Current byte index in the input string
     idx: usize,
 
     // Source file id
@@ -228,20 +312,33 @@ impl Lexer
             }
         };
 
-        Ok(Self::new(&data, file_name))
+        Self::new(&data, file_name)
     }
 
-    pub fn new(input_str: &str, src_name: &str) -> Self
+    pub fn new(input_str: &str, src_name: &str) -> Result<Self, ParseError>
     {
         let file_id = get_file_id(src_name);
 
-        Self {
-            input: input_str.chars().collect(),
+        // Skip a byte order mark, which some editors on Windows write
+        let input_str = input_str.strip_prefix('\u{FEFF}').unwrap_or(input_str);
+
+        let mut lexer = Self {
+            input: input_str.to_owned(),
             file_id,
             idx: 0,
             line_no: 1,
             col_no: 1
+        };
+
+        if let Err((err_idx, msg)) = check_chars(lexer.input.as_bytes()) {
+            // Advance to the error to report its position
+            while lexer.idx < err_idx {
+                lexer.eat_ch();
+            }
+            return lexer.parse_error(&msg);
         }
+
+        Ok(lexer)
     }
 
     pub fn get_src_name(&self) -> String
@@ -261,34 +358,28 @@ impl Lexer
         return self.idx >= self.input.len();
     }
 
-    /// Peek at a character from the input
+    /// Peek at a byte from the input, as a char. A non-ASCII byte gives a
+    /// non-ASCII char, which never matches anything outside of strings
     pub fn peek_ch(&self) -> char
     {
-        if self.idx >= self.input.len()
-        {
-            return '\0';
-        }
-
-        return self.input[self.idx];
+        self.peek_ch_at(0)
     }
 
-    /// Peek at a character further ahead in the input
+    /// Peek at a byte further ahead in the input, as a char
     pub fn peek_ch_at(&self, offset: usize) -> char
     {
-        if self.idx + offset >= self.input.len()
-        {
-            return '\0';
+        match self.input.as_bytes().get(self.idx + offset) {
+            Some(b) => *b as char,
+            None => '\0',
         }
-
-        return self.input[self.idx + offset];
     }
 
-    /// Consume a character from the input
+    /// Consume a byte from the input, returned as a char
     pub fn eat_ch(&mut self) -> char
     {
         let ch = self.peek_ch();
 
-        // Move to the next char
+        // Move to the next byte
         self.idx += 1;
 
         if ch == '\n'
@@ -296,8 +387,9 @@ impl Lexer
             self.line_no += 1;
             self.col_no = 1;
         }
-        else
+        else if (ch as u32) & 0xC0 != 0x80
         {
+            // Count columns in characters, so skip UTF-8 continuation bytes
             self.col_no += 1;
         }
 
@@ -325,8 +417,9 @@ impl Lexer
         }
 
         // Compare the characters to match
+        let bytes = self.input.as_bytes();
         for i in 0..chars.len() {
-            if chars[i] != self.input[self.idx + i] {
+            if chars[i] != bytes[self.idx + i] as char {
                 return false;
             }
         }
@@ -352,11 +445,12 @@ impl Lexer
     /// Peek for a string
     pub fn peek_str(&self, s: &str) -> bool
     {
+        // An inline loop is faster than starts_with, which calls memcmp
+        let input = self.input.as_bytes();
         let mut idx = self.idx;
 
-        // Avoid allocating a Vec to hold the characters
-        for ch in s.chars() {
-            if idx >= self.input.len() || self.input[idx] != ch {
+        for b in s.bytes() {
+            if idx >= input.len() || input[idx] != b {
                 return false;
             }
 
@@ -441,9 +535,8 @@ impl Lexer
                 }
             }
 
-            // Consume ASCII whitespace characters
-            // Explicitly reject non-ASCII whitespace
-            if ch.is_ascii_whitespace()
+            // A \r is always followed by \n, which check_chars ensures
+            if ch == ' ' || ch == '\n' || ch == '\t' || ch == '\r'
             {
                 self.eat_ch();
                 continue;
@@ -451,6 +544,12 @@ impl Lexer
 
             // This isn't whitespace, stop
             break;
+        }
+
+        // Every token is preceded by whitespace, so this catches
+        // non-ASCII characters outside of strings and comments
+        if !self.peek_ch().is_ascii() {
+            return self.parse_error("non-ASCII character outside of a string or comment");
         }
 
         Ok(())
@@ -468,7 +567,7 @@ impl Lexer
             return Ok(false);
         }
 
-        for _ in token.chars() {
+        for _ in 0..token.len() {
             self.eat_ch();
         }
 
@@ -487,12 +586,11 @@ impl Lexer
             return Ok(false);
         }
 
-        let num_chars = keyword.chars().count();
-        let end_pos = self.idx + num_chars;
+        let num_chars = keyword.len();
 
         // We can't match as a keyword if the next chars are
         // valid identifier characters
-        if end_pos < self.input.len() && is_ident_ch(self.input[end_pos]) {
+        if is_ident_ch(self.peek_ch_at(num_chars)) {
             return Ok(false);
         }
 
@@ -639,11 +737,8 @@ impl Lexer
             }
         }
 
-        let end_idx = self.idx;
-        let num_str: String = self.input[start_idx..end_idx].iter().collect();
-
         // Remove any underscore separators
-        let num_str = num_str.replace("_", "");
+        let num_str = self.input[start_idx..self.idx].replace("_", "");
 
         return Ok(num_str);
     }
@@ -658,6 +753,18 @@ impl Lexer
 
         loop
         {
+            // Copy runs of plain characters in one go. The run ends on an
+            // ASCII byte, so it always ends on a character boundary
+            let run_start = self.idx;
+            loop {
+                let ch = self.peek_ch();
+                if ch == end_ch || ch == '\\' || ch == '\r' || ch == '\t' || self.eof() {
+                    break;
+                }
+                self.eat_ch();
+            }
+            out.push_str(&self.input[run_start..self.idx]);
+
             if self.eof() {
                 return self.parse_error("unexpected end of input while parsing string literal");
             }
@@ -666,6 +773,15 @@ impl Lexer
 
             if ch == end_ch {
                 break;
+            }
+
+            // Normalize \r\n line endings to \n
+            if ch == '\r' {
+                continue;
+            }
+
+            if ch == '\t' {
+                return self.parse_error("tab characters are not allowed in string literals, use \\t");
             }
 
             if ch == '\\' {
@@ -735,8 +851,6 @@ impl Lexer
 
                 continue;
             }
-
-            out.push(ch);
         }
 
         return Ok(out);
@@ -745,29 +859,16 @@ impl Lexer
     /// Parse a C-style alphanumeric identifier
     pub fn parse_ident(&mut self) -> Result<String, ParseError>
     {
-        let mut ident = String::new();
-
-        if self.eof() || !is_ident_start(self.peek_ch()) {
+        if !is_ident_start(self.peek_ch()) {
             return self.parse_error("expected identifier");
         }
 
-        loop
-        {
-            if self.eof() {
-                break;
-            }
-
-            let ch = self.peek_ch();
-
-            if !is_ident_ch(ch) {
-                break;
-            }
-
-            ident.push(ch);
+        let start_idx = self.idx;
+        while is_ident_ch(self.peek_ch()) {
             self.eat_ch();
         }
 
-        return Ok(ident);
+        return Ok(self.input[start_idx..self.idx].to_string());
     }
 }
 
@@ -822,6 +923,55 @@ mod tests
     fn src_pos_default_has_no_line()
     {
         assert_eq!(SrcPos::default().line_no(), 0);
+    }
+
+    fn lex_str(src: &str) -> Result<String, ParseError>
+    {
+        let mut input = Lexer::new(src, "src")?;
+        input.eat_ws()?;
+        input.parse_str('"')
+    }
+
+    #[test]
+    fn source_chars()
+    {
+        // Tabs and \r\n are accepted as whitespace and in comments
+        assert!(Lexer::new("\tx // a\tb\r\n/* \r\n */", "src").is_ok());
+        assert!(Lexer::new("\u{FEFF}x", "src").is_ok());
+
+        // Lone \r, other control chars, bidi and invisible chars
+        for src in ["x\ry", "x\x0Cy", "x\x7Fy", "\"\u{85}\"", "// \u{202E}",
+                    "\"a\u{200B}b\"", "x\u{FEFF}", "\"\u{E0041}\""] {
+            assert!(Lexer::new(src, "src").is_err(), "{:?}", src);
+        }
+
+        // The error is reported at the offending character
+        let err = Lexer::new("let s = \"é\u{2066}\";", "src").unwrap_err();
+        assert_eq!((err.pos.line_no(), err.pos.col_no()), (1, 11));
+    }
+
+    #[test]
+    fn non_ascii()
+    {
+        assert_eq!(lex_str("\"héllo 日本\"").unwrap(), "héllo 日本");
+        assert_eq!(lex_str("\"\\u{202E}\"").unwrap(), "\u{202E}");
+
+        // Columns count characters, not bytes
+        let mut input = Lexer::new("\"日本\" x", "src").unwrap();
+        input.parse_str('"').unwrap();
+        input.eat_ws().unwrap();
+        assert_eq!(input.col_no, 6);
+
+        let mut input = Lexer::new("é", "src").unwrap();
+        assert!(input.eat_ws().is_err());
+    }
+
+    #[test]
+    fn multiline_strings()
+    {
+        assert_eq!(lex_str("\"a\r\nb\"").unwrap(), "a\nb");
+        assert_eq!(lex_str("\"a\nb\"").unwrap(), "a\nb");
+        assert!(lex_str("\"a\tb\"").is_err());
     }
 
     #[test]

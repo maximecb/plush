@@ -963,7 +963,7 @@ mod tests
     fn succeeds(src: &str)
     {
         dbg!(src);
-        let mut input = Lexer::new(&src, "src");
+        let mut input = Lexer::new(&src, "src").unwrap();
         let mut prog = parse_program(&mut input).unwrap();
         prog.resolve_syms().unwrap();
     }
@@ -971,7 +971,7 @@ mod tests
     fn fails(src: &str)
     {
         dbg!(src);
-        let mut input = Lexer::new(&src, "src");
+        let mut input = Lexer::new(&src, "src").unwrap();
         let mut prog = parse_program(&mut input).unwrap();
         assert!(prog.resolve_syms().is_err());
     }
@@ -1039,7 +1039,7 @@ mod tests
         succeeds("$println(123);");
         succeeds("let main_unit = $MAIN_UNIT; fun f() { return $MAIN_UNIT; }");
 
-        let mut input = Lexer::new("let x = 1;\n$unknown_host_function();", "src");
+        let mut input = Lexer::new("let x = 1;\n$unknown_host_function();", "src").unwrap();
         let mut prog = parse_program(&mut input).unwrap();
         let err = prog.resolve_syms().unwrap_err();
         assert_eq!(err.msg, "unknown host constant `unknown_host_function`");
