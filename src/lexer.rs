@@ -502,7 +502,21 @@ impl Lexer
     }
 
     /// Consume whitespace
+    #[inline(always)]
     pub fn eat_ws(&mut self) -> Result<(), ParseError>
+    {
+        // Most calls are made where there is no whitespace to skip
+        let ch = self.peek_ch();
+        if ch > ' ' && ch != '/' && ch.is_ascii() {
+            return Ok(());
+        }
+
+        self.eat_ws_slow()
+    }
+
+    /// Consume whitespace and comments, kept out of line so eat_ws inlines well
+    #[inline(never)]
+    fn eat_ws_slow(&mut self) -> Result<(), ParseError>
     {
         // Until the end of the whitespace
         loop
