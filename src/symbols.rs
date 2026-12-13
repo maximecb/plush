@@ -91,6 +91,7 @@ impl Env
         env.define("UIEvent", Decl::Class { id: UIEVENT_ID });
         env.define("AudioNeeded", Decl::Class { id: AUDIO_NEEDED_ID });
         env.define("AudioData", Decl::Class { id: AUDIO_DATA_ID });
+        env.define("Error", Decl::Class { id: ERROR_ID });
 
         env
     }
@@ -1051,6 +1052,7 @@ mod tests
     fn no_ctor()
     {
         fails("Array();");
+        fails("Error();");
         fails("class Foo {} Foo();");
         fails("class Foo { bar(self) {} } Foo();");
         fails("class A {} class B extends A {} B();");

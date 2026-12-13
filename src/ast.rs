@@ -422,6 +422,7 @@ pub const DICT_ID: ClassId = ClassId(9);
 pub const UIEVENT_ID: ClassId = ClassId(100);
 pub const AUDIO_NEEDED_ID: ClassId = ClassId(101);
 pub const AUDIO_DATA_ID: ClassId = ClassId(102);
+pub const ERROR_ID: ClassId = ClassId(103);
 pub const LAST_RESERVED_ID: usize = 0xFF;
 
 #[derive(Default, Clone, Debug)]

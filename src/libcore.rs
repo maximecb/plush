@@ -587,6 +587,19 @@ pub fn init_runtime(prog: &mut Program)
     audio_data.reg_field("device_id");
     audio_data.reg_field("num_samples");
     prog.reg_class(audio_data);
+
+    // Error
+    // Runtime errors thrown by the VM are instances of this class.
+    // Note: in the future this should become a proper Plush class
+    // once a core library exists
+    let mut error_class = Class::default();
+    error_class.id = ERROR_ID;
+    error_class.name = "Error".to_string();
+    error_class.reg_field("msg");
+    error_class.reg_field("src_name");
+    error_class.reg_field("line_no");
+    error_class.reg_field("col_no");
+    prog.reg_class(error_class);
 }
 
 pub(crate) fn dict_has(_actor: &mut Actor, d: Value, key: Value) -> HostResult

@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::dict::Dict;
 #[cfg(feature = "log_gc")]
 use crate::utils::thousands_sep;
-use crate::ast::{Program, FunId, ClassId, Class};
+use crate::ast::{Program, FunId, ClassId, Class, ERROR_ID};
 use crate::alloc::{Alloc, Header, Tag, HEADER_SIZE, INIT_SIZE, MSG_INIT_SIZE};
 use crate::object::Object;
 use crate::closure::Closure;
@@ -1695,10 +1695,56 @@ impl Actor
         None
     }
 
+    /// Allocate a runtime `Error` object with `msg`, `src_name`, `line_no`, and `col_no`
+    #[cold]
+    fn alloc_error(&mut self, msg: &str, err_pc: usize) -> Value
+    {
+        let num_slots = self.get_num_slots(ERROR_ID);
+        let pos = self.insn_pos(err_pc);
+        let src_name = pos.map(|p| p.get_src_name());
+
+        let src_alloc = src_name.as_ref().map_or(0, |s| Str::alloc_size(s.len()));
+        let need = Str::alloc_size(msg.len()) + src_alloc + Object::alloc_size(num_slots);
+        self.gc_check(need, &mut []);
+
+        let msg_val = Str::new(msg, &mut self.alloc);
+        let src_val = match &src_name {
+            Some(name) => Str::new(name, &mut self.alloc),
+            None => Value::NIL,
+        };
+        let (line_val, col_val) = match pos {
+            Some(pos) => (
+                Value::fixnum(pos.line_no() as i64),
+                Value::fixnum(pos.col_no() as i64),
+            ),
+            None => (Value::NIL, Value::NIL),
+        };
+
+        let obj = Object::new(ERROR_ID, num_slots, &mut self.alloc);
+        self.set_field(obj, "msg", msg_val);
+        self.set_field(obj, "src_name", src_val);
+        self.set_field(obj, "line_no", line_val);
+        self.set_field(obj, "col_no", col_val);
+        obj
+    }
+
     /// Report an uncaught thrown value along with the full active stack trace
     #[cold]
     fn report_uncaught_exception(&self, val: Value, throw_pc: usize) -> !
     {
+        // Uncaught VM Error objects display their message directly
+        if let Some(obj) = val.to_obj() {
+            if obj.class_id() == ERROR_ID {
+                if let Some(slot_idx) = self.classes.get(&ERROR_ID)
+                    .and_then(|c| c.fields.get("msg").copied())
+                {
+                    if let Some(msg) = obj.get(slot_idx).to_str() {
+                        self.report_error("", &format!("uncaught Error: {}", msg), Some(throw_pc));
+                    }
+                }
+            }
+        }
+
         let val_str = match val.type_of() {
             Type::String => val.as_str().to_string(),
             Type::Int64 => val.to_i64().unwrap().to_string(),
@@ -1925,7 +1971,7 @@ impl Actor
                 // above its caller's and this also bounds the frame count
                 if new_top > STACK_LIMIT {
                     std::hint::cold_path();
-                    self.report_error("", "stack overflow, the call nesting is too deep", Some(pc - 1));
+                    error!("stack overflow, the call nesting is too deep");
                 }
 
                 self.frames.push(StackFrame {
@@ -2010,7 +2056,7 @@ impl Actor
             }}
         }
 
-        loop
+        'exec: loop
         {
             // Every compiled function ends with a return instruction, so
             // execution can never run past the end of the insn stream.
@@ -2021,8 +2067,9 @@ impl Actor
             let this_pc = pc;
             pc = unsafe { pc.unchecked_add(1) };
 
-            // Handle a runtime error: print debug information including a
-            // stack trace, and terminate the execution.
+            // Handle a runtime error: if an enclosing catch handler exists,
+            // unwind to it and pass an `Error` instance; otherwise print the
+            // diagnostic with a full stack trace and terminate.
             //
             // Defined here rather than above the loop so that it can name
             // `this_pc`, which is where the error happened: a macro body
@@ -2030,10 +2077,34 @@ impl Actor
             // invoked
             macro_rules! error {
                 ($insn_name: literal, $format_str:literal $(, $arg:expr)* $(,)?) => {{
+                    std::hint::cold_path();
+
                     // The message is formatted first because the arguments
                     // may need to borrow the actor
                     let msg = format!($format_str $(, $arg)*);
-                    self.report_error($insn_name, &msg, Some(this_pc));
+
+                    match self.find_catch_handler(this_pc) {
+                        Some((target_idx, handler)) => {
+                            while self.frames.len() - 1 > target_idx {
+                                let frame = self.frames.pop().unwrap();
+                                self.stack.resize(frame.prev_top, Value::FIXNUM_ZERO);
+                                bp = frame.prev_bp;
+                            }
+
+                            let err_val = self.alloc_error(&msg, this_pc);
+                            if let Some(reg) = handler.catch_reg {
+                                set_reg!(reg, err_val);
+                            }
+
+                            // Continue execution at the exception handler
+                            pc = handler.handler_pc;
+                            continue 'exec;
+                        }
+
+                        None => {
+                            self.report_error($insn_name, &msg, Some(this_pc));
+                        }
+                    }
                 }};
 
                 ($format_str:literal $(, $arg:expr)* $(,)?) => {
@@ -4174,5 +4245,32 @@ mod tests
     fn uncaught_rethrow()
     {
         eval("try { throw 1; } catch (e) { throw e; }");
+    }
+
+    #[test]
+    fn runtime_errors_caught()
+    {
+        // Runtime errors produce an Error instance with msg, src_name, line_no and col_no
+        eval_eq(
+            "try {\n    let a = [1, 2];\n    let x = a[5];\n} catch (e) {\n    return (e instanceof Error) && (e.msg instanceof String) && (e.src_name instanceof String) && e.line_no == 3 && e.col_no > 0;\n}",
+            Value::TRUE
+        );
+
+        // Arithmetic, type, call, assertion, and stack overflow errors
+        eval_eq("try { let x = 1 + 'a'; } catch (e) { return e instanceof Error; }", Value::TRUE);
+        eval_eq("try { let x = 1.idiv(0); } catch (e) { return e instanceof Error; }", Value::TRUE);
+        eval_eq("try { assert(false); } catch (e) { return e instanceof Error; }", Value::TRUE);
+        eval_eq("try { let f = 1; f(); } catch (e) { return e instanceof Error; }", Value::TRUE);
+        eval_eq(
+            "fun inf() { return inf(); } try { inf(); } catch (e) { return e instanceof Error; }",
+            Value::TRUE
+        );
+    }
+
+    #[test]
+    #[should_panic]
+    fn uncaught_rethrown_error()
+    {
+        eval("try { let x = 1.idiv(0); } catch (e) { throw e; }");
     }
 }

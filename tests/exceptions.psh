@@ -358,3 +358,103 @@ assert($actor_join(child) == 42);
 
 // Bytecode disassembly exercises catch table output
 assert(test_sequential.dump_bytecode() == nil);
+
+// --- Runtime errors caught as Error instances ---
+
+fun expect_error(fn)
+{
+    try {
+        fn();
+        assert(false);
+    } catch (e) {
+        assert(e instanceof Error);
+        assert(e.msg instanceof String);
+        assert(e.msg.len > 0);
+        assert(e.src_name instanceof String);
+        assert(e.src_name.find("exceptions.psh") != nil);
+        assert(e.line_no instanceof Int64 && e.line_no > 0);
+        assert(e.col_no instanceof Int64 && e.col_no > 0);
+        return e;
+    }
+}
+
+// Indexing and field errors
+let e_arr = expect_error(|| { let a = [1, 2]; return a[5]; });
+assert(e_arr.msg.find("out of bounds") != nil);
+
+let e_ba = expect_error(|| { let b = #[\x 01 02]; return b[9]; });
+assert(e_ba.msg.find("out of bounds") != nil);
+
+expect_error(|| { let d = { a: 1 }; return d["missing"]; });
+expect_error(|| { let d = { a: 1 }; return d.missing; });
+
+class UninitField
+{
+    init(self) {}
+    set_x(self) { self.x = 1; }
+}
+expect_error(|| { let o = UninitField(); return o.x; });
+
+// Type, arithmetic, call, method, and host method errors
+expect_error(|| { return 1 + "two"; });
+expect_error(|| { if (123) {} });
+expect_error(|| { return 10.idiv(0); });
+expect_error(|| { return 1 << 64; });
+expect_error(|| { let not_fn = 42; return not_fn(); });
+expect_error(|| { let f = |a| a; return f(1, 2); });
+expect_error(|| { return (1).no_such_method(); });
+expect_error(|| { return "abc".slice(0, 10); });
+
+// Assertions throw Error when caught
+expect_error(|| { assert(false); });
+
+// Stack overflow is caught cleanly and the stack remains usable afterwards
+fun overflow_rec(n)
+{
+    return 1 + overflow_rec(n + 1);
+}
+let e_stack = expect_error(|| { return overflow_rec(0); });
+assert(e_stack.msg.find("stack overflow") != nil);
+assert(add3(1, 2, 3) == 6);
+
+// Line and column numbers point at the failing expression
+let var err_loc = nil;
+try {
+    let a = [1];
+    let x = a[99];
+} catch (e) {
+    err_loc = e;
+}
+assert(err_loc instanceof Error);
+assert(err_loc.src_name.find("exceptions.psh") != nil);
+assert(err_loc.line_no == 424);
+assert(err_loc.col_no > 0);
+
+// Rethrowing a caught Error preserves its fields
+let var rethrown = nil;
+try {
+    try {
+        let x = 1.idiv(0);
+    } catch (inner) {
+        throw inner;
+    }
+} catch (outer) {
+    rethrown = outer;
+}
+assert(rethrown instanceof Error);
+assert(rethrown.msg.find("division by zero") != nil);
+
+// GC stress while repeatedly catching VM runtime errors
+for (let var i = 0; i < 40; ++i) {
+    let keep = [i, "ok-" + i.to_s()];
+    try {
+        let a = [1, 2];
+        let bad = a[10 + i];
+    } catch (e) {
+        $gc_collect();
+        assert(e instanceof Error);
+        assert(e.msg.find("out of bounds") != nil);
+        assert(keep[0] == i);
+        assert(keep[1] == "ok-" + i.to_s());
+    }
+}

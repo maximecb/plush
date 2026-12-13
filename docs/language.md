@@ -203,6 +203,19 @@ try {
 
 The catch variable (`err` above) is immutable and scoped to the `catch` block, and can be omitted (`catch { ... }`) if the thrown value is not needed. An uncaught `throw` prints the thrown value and a full stack trace, then exits.
 
+Runtime errors raised by the VM (such as out-of-bounds indexing, type mismatches, division by zero, failed assertions, and stack overflows) are also thrown as instances of the built-in `Error` class, with `msg`, `src_name`, `line_no`, and `col_no` fields:
+
+```plush
+try {
+    let a = [1, 2, 3];
+    $println(a[10]);
+} catch (e) {
+    if (e instanceof Error) {
+        $println(e.src_name + ":" + e.line_no.to_s() + ": " + e.msg);
+    }
+}
+```
+
 ### Functions
 
 Functions are defined using the `fun` keyword. They can take arguments and return values.
