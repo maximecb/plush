@@ -28,6 +28,33 @@ let MARKER_DQT = 0xDB;
 let MARKER_DRI = 0xDD;
 let MARKER_APP14 = 0xEE;
 
+// Decodes the bytes of a JPEG file into an Image. Returns nil if the data
+// is not a JPEG file, is malformed or cut short, or is in a format that
+// is not supported, see the top of this file.
+export fun decode_jpeg(data)
+{
+    assert(data instanceof ByteArray);
+
+    if (data.len < 4 || data[0] != 0xFF || data[1] != MARKER_SOI) {
+        return nil;
+    }
+
+    return JPEGDecoder(data).decode();
+}
+
+// Reads a JPEG file into an Image, see decode_jpeg() for the formats handled.
+// Returns nil if the file can't be read or is not in one of these formats.
+export fun load_jpeg(path)
+{
+    let data = $fs_read_file(path);
+
+    if (data == nil) {
+        return nil;
+    }
+
+    return decode_jpeg(data);
+}
+
 // Number of bits of a code the fast Huffman table is indexed with
 let FAST_BITS = 9;
 
@@ -849,31 +876,4 @@ class JPEGDecoder
 
         return self.to_image();
     }
-}
-
-// Decodes the bytes of a JPEG file into an Image. Returns nil if the data
-// is not a JPEG file, is malformed or cut short, or is in a format that
-// is not supported, see the top of this file.
-fun decode_jpeg(data)
-{
-    assert(data instanceof ByteArray);
-
-    if (data.len < 4 || data[0] != 0xFF || data[1] != MARKER_SOI) {
-        return nil;
-    }
-
-    return JPEGDecoder(data).decode();
-}
-
-// Reads a JPEG file into an Image, see decode_jpeg() for the formats handled.
-// Returns nil if the file can't be read or is not in one of these formats.
-fun load_jpeg(path)
-{
-    let data = $fs_read_file(path);
-
-    if (data == nil) {
-        return nil;
-    }
-
-    return decode_jpeg(data);
 }

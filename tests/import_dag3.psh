@@ -1,15 +1,18 @@
 let var g3 = 2;
 
-// Immutable constants are importable
-let SOME_CONST = 77;
+// Exported immutable constants are importable
+export let SOME_CONST = 77;
 
-fun f3()
+// Not exported, so not brought in by `import *`
+let PRIVATE_CONST = 88;
+
+export fun f3()
 {
     // This should be equal to 3
     return g3;
 }
 
-fun f4()
+export fun f4()
 {
     return 4;
 }

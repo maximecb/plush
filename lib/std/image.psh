@@ -18,21 +18,21 @@
 // between rows. The pixel at (x, y) is at byte offset 4 * (y * width + x),
 // or index y * width + x for get_u32() and set_u32().
 
-let COLOR_BLACK     = 0xFF_00_00_00;
-let COLOR_WHITE     = 0xFF_FF_FF_FF;
-let COLOR_GREY      = 0xFF_80_80_80;
-let COLOR_RED       = 0xFF_FF_00_00;
-let COLOR_GREEN     = 0xFF_00_FF_00;
-let COLOR_BLUE      = 0xFF_00_00_FF;
-let COLOR_ORANGE    = 0xFF_FF_A5_00;
-let COLOR_YELLOW    = 0xFF_FF_FF_00;
-let COLOR_MAGENTA   = 0xFF_FF_00_FF;
-let COLOR_PURPLE    = 0xFF_D6_00_FF;
-let COLOR_TURQUOISE = 0xFF_40_E0_D0;
-let COLOR_C64_BLUE  = 0xFF_09_40_DD;
+export let COLOR_BLACK     = 0xFF_00_00_00;
+export let COLOR_WHITE     = 0xFF_FF_FF_FF;
+export let COLOR_GREY      = 0xFF_80_80_80;
+export let COLOR_RED       = 0xFF_FF_00_00;
+export let COLOR_GREEN     = 0xFF_00_FF_00;
+export let COLOR_BLUE      = 0xFF_00_00_FF;
+export let COLOR_ORANGE    = 0xFF_FF_A5_00;
+export let COLOR_YELLOW    = 0xFF_FF_FF_00;
+export let COLOR_MAGENTA   = 0xFF_FF_00_FF;
+export let COLOR_PURPLE    = 0xFF_D6_00_FF;
+export let COLOR_TURQUOISE = 0xFF_40_E0_D0;
+export let COLOR_C64_BLUE  = 0xFF_09_40_DD;
 
 // Classic 7-band ROYGBIV rainbow
-let RAINBOW = [
+export let RAINBOW = [
     0xFF_FF_00_00,
     0xFF_FF_7F_00,
     0xFF_FF_FF_00,
@@ -46,7 +46,7 @@ let RAINBOW = [
 // with some colors modified to help with
 // color vision deficiency and computer
 // monitors with low color accuracy
-let RAINBOW12 = [
+export let RAINBOW12 = [
     0xFF_97_1C_93,
     0xFF_51_24_CD,
     0xFF_05_51_FF,
@@ -62,22 +62,22 @@ let RAINBOW12 = [
 ];
 
 // Builds a color from components in [0, 255]
-fun rgba(r, g, b, a) {
+export fun rgba(r, g, b, a) {
     return (a << 24) | (r << 16) | (g << 8) | b;
 }
 
 // Builds a fully opaque color from components in [0, 255]
-fun rgb(r, g, b) {
+export fun rgb(r, g, b) {
     return (0xFF << 24) | (r << 16) | (g << 8) | b;
 }
 
 // Extract the components of a color
-fun color_a(p) { return (p >> 24) & 0xFF; }
-fun color_r(p) { return (p >> 16) & 0xFF; }
-fun color_g(p) { return (p >>  8) & 0xFF; }
-fun color_b(p) { return (p >>  0) & 0xFF; }
+export fun color_a(p) { return (p >> 24) & 0xFF; }
+export fun color_r(p) { return (p >> 16) & 0xFF; }
+export fun color_g(p) { return (p >>  8) & 0xFF; }
+export fun color_b(p) { return (p >>  0) & 0xFF; }
 
-class Image
+export class Image
 {
     init(self, width, height)
     {
@@ -285,6 +285,141 @@ class Image
     }
 }
 
+// Encodes an Image as the bytes of a 32-bit TGA file, run-length encoded
+// if rle is true and uncompressed otherwise
+export fun encode_tga(img, rle)
+{
+    let out = ByteArray.with_size(18);
+    out.zero_fill();
+
+    // True-color, with 8 bits of alpha and rows stored top-down (0x20),
+    // so the pixels can be written out in the order they are in
+    out[2] = rle ? 10 : 2;
+    out.store_u16(12, img.width);
+    out.store_u16(14, img.height);
+    out[16] = 32;
+    out[17] = 0x28;
+
+    if (!rle) {
+        let num_bytes = img.width * img.height * 4;
+        out.resize(18 + num_bytes);
+        out.memcpy(18, img.bytes, 0, num_bytes);
+        return out;
+    }
+
+    // Packets don't cross rows, as the TGA specification asks
+    for (let var y = 0; y < img.height; ++y) {
+        rle_encode_pixels(out, img.bytes, y * img.width, img.width);
+    }
+
+    return out;
+}
+
+// Decodes the bytes of a TGA file into an Image. Handles true-color images
+// with 24 or 32 bits per pixel, uncompressed or run-length encoded. TGA
+// stores pixels in BGRA byte order, the same format as Image. Returns nil
+// if the data is not in one of these formats or is cut short.
+export fun decode_tga(data)
+{
+    if (data == nil || data.len < 18) {
+        return nil;
+    }
+
+    let img_type = data[2];
+    let width = data.load_u16(12);
+    let height = data.load_u16(14);
+    let bpp = data[16];
+    let top_down = (data[17] & 0x20) != 0;
+    let px = bpp.idiv(8);
+    let num_pixels = width * height;
+
+    if (data[1] != 0 || (img_type != 2 && img_type != 10) || (bpp != 24 && bpp != 32)) {
+        return nil;
+    }
+
+    let img = Image(width, height);
+    let dst = img.bytes;
+
+    // Reads the pixel at a byte position. 24-bit pixels are made opaque.
+    fun read_pixel(pos) {
+        if (bpp == 32) {
+            return data.load_u32(pos);
+        }
+        return 0xFF_00_00_00 | (data[pos + 2] << 16) | (data[pos + 1] << 8) | data[pos];
+    }
+
+    // Copies count pixels stored as they are at a byte position
+    fun copy_pixels(idx, pos, count) {
+        if (bpp == 32) {
+            dst.memcpy(idx * 4, data, pos, count * 4);
+            return;
+        }
+        for (let var i = 0; i < count; ++i) {
+            dst.set_u32(idx + i, read_pixel(pos + i * 3));
+        }
+    }
+
+    let var pos = 18 + data[0];
+
+    if (img_type == 2) {
+        if (data.len < pos + num_pixels * px) {
+            return nil;
+        }
+        copy_pixels(0, pos, num_pixels);
+    } else {
+        let var idx = 0;
+
+        while (idx < num_pixels) {
+            if (pos >= data.len) {
+                return nil;
+            }
+
+            let head = data[pos];
+            let count = (head & 0x7F) + 1;
+            let packed = (head & 0x80) != 0;
+            let num_bytes = packed ? px : count * px;
+            pos = pos + 1;
+
+            if (idx + count > num_pixels || pos + num_bytes > data.len) {
+                return nil;
+            }
+
+            if (packed) {
+                dst.fill_u32(idx, count, read_pixel(pos));
+            } else {
+                copy_pixels(idx, pos, count);
+            }
+
+            pos = pos + num_bytes;
+            idx = idx + count;
+        }
+    }
+
+    // Rows are stored bottom-up unless the header says otherwise
+    return top_down ? img : img.vflip();
+}
+
+// Reads a TGA file into an Image, see decode_tga() for the formats handled.
+// Returns nil if the file can't be read or is not in one of these formats.
+export fun load_tga(path)
+{
+    return decode_tga($fs_read_file(path));
+}
+
+// Writes an Image to a file as an uncompressed 32-bit TGA.
+// Returns true on success and false on failure, like $fs_write_file().
+export fun save_tga(path, img)
+{
+    return $fs_write_file(path, encode_tga(img, false));
+}
+
+// Writes an Image to a file as a run-length encoded 32-bit TGA.
+// Returns true on success and false on failure, like $fs_write_file().
+export fun save_tga_rle(path, img)
+{
+    return $fs_write_file(path, encode_tga(img, true));
+}
+
 // Returns a new image where each pixel is the mean of a block of fx by fy
 // pixels of an image, whose size must be a multiple of the block's
 fun shrink_blocks(img, fx, fy)
@@ -434,139 +569,4 @@ fun rle_encode_pixels(out, bytes, idx, count)
         out.resize(pos + num_bytes);
         out.memcpy(pos, bytes, start * 4, num_bytes);
     }
-}
-
-// Encodes an Image as the bytes of a 32-bit TGA file, run-length encoded
-// if rle is true and uncompressed otherwise
-fun encode_tga(img, rle)
-{
-    let out = ByteArray.with_size(18);
-    out.zero_fill();
-
-    // True-color, with 8 bits of alpha and rows stored top-down (0x20),
-    // so the pixels can be written out in the order they are in
-    out[2] = rle ? 10 : 2;
-    out.store_u16(12, img.width);
-    out.store_u16(14, img.height);
-    out[16] = 32;
-    out[17] = 0x28;
-
-    if (!rle) {
-        let num_bytes = img.width * img.height * 4;
-        out.resize(18 + num_bytes);
-        out.memcpy(18, img.bytes, 0, num_bytes);
-        return out;
-    }
-
-    // Packets don't cross rows, as the TGA specification asks
-    for (let var y = 0; y < img.height; ++y) {
-        rle_encode_pixels(out, img.bytes, y * img.width, img.width);
-    }
-
-    return out;
-}
-
-// Decodes the bytes of a TGA file into an Image. Handles true-color images
-// with 24 or 32 bits per pixel, uncompressed or run-length encoded. TGA
-// stores pixels in BGRA byte order, the same format as Image. Returns nil
-// if the data is not in one of these formats or is cut short.
-fun decode_tga(data)
-{
-    if (data == nil || data.len < 18) {
-        return nil;
-    }
-
-    let img_type = data[2];
-    let width = data.load_u16(12);
-    let height = data.load_u16(14);
-    let bpp = data[16];
-    let top_down = (data[17] & 0x20) != 0;
-    let px = bpp.idiv(8);
-    let num_pixels = width * height;
-
-    if (data[1] != 0 || (img_type != 2 && img_type != 10) || (bpp != 24 && bpp != 32)) {
-        return nil;
-    }
-
-    let img = Image(width, height);
-    let dst = img.bytes;
-
-    // Reads the pixel at a byte position. 24-bit pixels are made opaque.
-    fun read_pixel(pos) {
-        if (bpp == 32) {
-            return data.load_u32(pos);
-        }
-        return 0xFF_00_00_00 | (data[pos + 2] << 16) | (data[pos + 1] << 8) | data[pos];
-    }
-
-    // Copies count pixels stored as they are at a byte position
-    fun copy_pixels(idx, pos, count) {
-        if (bpp == 32) {
-            dst.memcpy(idx * 4, data, pos, count * 4);
-            return;
-        }
-        for (let var i = 0; i < count; ++i) {
-            dst.set_u32(idx + i, read_pixel(pos + i * 3));
-        }
-    }
-
-    let var pos = 18 + data[0];
-
-    if (img_type == 2) {
-        if (data.len < pos + num_pixels * px) {
-            return nil;
-        }
-        copy_pixels(0, pos, num_pixels);
-    } else {
-        let var idx = 0;
-
-        while (idx < num_pixels) {
-            if (pos >= data.len) {
-                return nil;
-            }
-
-            let head = data[pos];
-            let count = (head & 0x7F) + 1;
-            let packed = (head & 0x80) != 0;
-            let num_bytes = packed ? px : count * px;
-            pos = pos + 1;
-
-            if (idx + count > num_pixels || pos + num_bytes > data.len) {
-                return nil;
-            }
-
-            if (packed) {
-                dst.fill_u32(idx, count, read_pixel(pos));
-            } else {
-                copy_pixels(idx, pos, count);
-            }
-
-            pos = pos + num_bytes;
-            idx = idx + count;
-        }
-    }
-
-    // Rows are stored bottom-up unless the header says otherwise
-    return top_down ? img : img.vflip();
-}
-
-// Reads a TGA file into an Image, see decode_tga() for the formats handled.
-// Returns nil if the file can't be read or is not in one of these formats.
-fun load_tga(path)
-{
-    return decode_tga($fs_read_file(path));
-}
-
-// Writes an Image to a file as an uncompressed 32-bit TGA.
-// Returns true on success and false on failure, like $fs_write_file().
-fun save_tga(path, img)
-{
-    return $fs_write_file(path, encode_tga(img, false));
-}
-
-// Writes an Image to a file as a run-length encoded 32-bit TGA.
-// Returns true on success and false on failure, like $fs_write_file().
-fun save_tga_rle(path, img)
-{
-    return $fs_write_file(path, encode_tga(img, true));
 }

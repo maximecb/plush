@@ -53,20 +53,10 @@ let GRAD3_Z = [
      0.0,  0.9649214285521907,  0.0, -0.9649214285521907,
 ];
 
-// Mixes a combined lattice hash and returns a gradient index in [0, 16).
-// The multiplier is under 2^29 so that the products stay fixnums.
-fun grad_index(hash)
-{
-    let var h = hash & 0xFFFFFFFF;
-    h = ((h ^ (h >> 16)) * 0x45D9F3B) & 0xFFFFFFFF;
-    h = (h ^ (h >> 16)) * 0x45D9F3B;
-    return (h >> 28) & 15;
-}
-
 // 2D Perlin noise at (x, y), in [-1, 1]. The value is 0 at integer
 // coordinates, and features are about one unit across.
 // Only the low 32 bits of the seed are used.
-fun perlin2d(x, y, seed)
+export fun perlin2d(x, y, seed)
 {
     // Lattice cell, and position within it
     let ix = x.to_f().floor();
@@ -103,7 +93,7 @@ fun perlin2d(x, y, seed)
 
 // 3D Perlin noise at (x, y, z), in [-1, 1]. Passing time as z animates
 // a 2D pattern. Only the low 32 bits of the seed are used.
-fun perlin3d(x, y, z, seed)
+export fun perlin3d(x, y, z, seed)
 {
     // Lattice cell, and position within it
     let ix = x.to_f().floor();
@@ -168,7 +158,7 @@ fun perlin3d(x, y, z, seed)
 //   lacunarity  Frequency multiplier from one octave to the next (default 2.0)
 //   gain        Amplitude multiplier from one octave to the next (default 0.5)
 //   min, max    Output range (default -1.0 and 1.0)
-class FractalNoise
+export class FractalNoise
 {
     init(self, params)
     {
@@ -253,4 +243,14 @@ class FractalNoise
 
         return sum * self.scale + self.offset;
     }
+}
+
+// Mixes a combined lattice hash and returns a gradient index in [0, 16).
+// The multiplier is under 2^29 so that the products stay fixnums.
+fun grad_index(hash)
+{
+    let var h = hash & 0xFFFFFFFF;
+    h = ((h ^ (h >> 16)) * 0x45D9F3B) & 0xFFFFFFFF;
+    h = (h ^ (h >> 16)) * 0x45D9F3B;
+    return (h >> 28) & 15;
 }

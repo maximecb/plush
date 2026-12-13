@@ -1,4 +1,4 @@
-from json import parse_json, format_json, sort_strings;
+from json import parse_json, format_json;
 
 // A value that formats through its to_json() method
 class Point
@@ -84,18 +84,15 @@ check([Point(1, 1)], '[{"x":1,"y":1}]');
 let text = '{"a":[1,2.5,"s\\n",null,true,false],"b":{"c":{}}}';
 assert(format_json(parse_json(text)) == text);
 
-// Sorting, including enough keys for many merge passes and an odd count
-let words = ["pear", "apple", "fig", "", "banana", "apple", "b"];
-sort_strings(words);
-assert(format_json(words) == '["","apple","apple","b","banana","fig","pear"]');
+// Key sorting, including enough keys for many merge passes and an odd count
+check({pear: 1, apple: 2, fig: 3, "": 4, banana: 5, b: 6}, '{"":4,"apple":2,"b":6,"banana":5,"fig":3,"pear":1}');
 
-let many = [];
+let many = {};
 for (let var i = 0; i < 1001; ++i)
-    many.push(((i * 7919) % 1001).to_s());
-sort_strings(many);
-for (let var i = 1; i < many.len; ++i)
-    assert(many[i - 1] <= many[i]);
+    many[((i * 7919) % 1001).to_s()] = 0;
 
-let empty = [];
-sort_strings(empty);
-assert(empty.len == 0);
+// Splitting on quotes puts the keys at the odd indices
+let parts = format_json(many).split('"');
+assert(parts.len == 2 * 1001 + 1);
+for (let var i = 3; i < parts.len; i += 2)
+    assert(parts[i - 2] < parts[i]);

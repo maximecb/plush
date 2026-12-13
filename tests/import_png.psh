@@ -1,4 +1,4 @@
-from png import decode_png, load_png, encode_png, crc32;
+from png import decode_png, load_png, encode_png;
 from image import Image, rgb, rgba;
 
 // Images of 21 by 12 pixels, one per color type, written by an encoder
@@ -292,10 +292,10 @@ assert(load_png("no/such/file.png") == nil);
 
 // --- Encoding ---
 
-// The checksum of a chunk with no body, whose type is IEND
-let iend = ByteArray.with_size(0);
-iend.push_string("IEND");
-assert(crc32(iend, 0, 4) == 0xAE426082);
+// The checksum of the header chunk of a 1x1 image, which follows the 8-byte
+// signature, the chunk length, type and 13-byte body. It is stored big-endian.
+assert(encode_png(Image(1, 1), true).load_u32(29) == 0x89_C4_15_1F);
+assert(encode_png(Image(1, 1), false).load_u32(29) == 0xDE_53_77_90);
 
 // Encodes an image and decodes it back. With alpha, every pixel comes back
 // the same. Without, they come back opaque.

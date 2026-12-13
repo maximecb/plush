@@ -24,7 +24,7 @@ let EDGE_CONTRAST = 1.55;
 
 // Map from unicode characters to bitmaps, one integer per row, with the
 // lowest bit as the leftmost pixel. There are 392 characters in total.
-let GLYPHS = {
+export let GLYPHS = {
     "0":[0,0,0,14,17,25,21,19,17,14,0,0],
     "1":[0,0,0,4,6,4,4,4,4,31,0,0],
     "2":[0,0,0,14,17,16,8,4,2,31,0,0],
@@ -423,34 +423,7 @@ let GLYPHS = {
     "＿": [0,0,0,0,0,0,0,0,0,0,127,0],
 };
 
-// For each of n_out output pixels along an axis, find the first source pixel
-// it overlaps and the fraction of the output pixel covered by each one
-fun axis_weights(n_out, n_src)
-{
-    let starts = [];
-    let weights = [];
-    let ratio = n_src.to_f() / n_out.to_f();
-
-    for (let var i = 0; i < n_out; ++i) {
-        let lo = i.to_f() * ratio;
-        let hi = (i + 1).to_f() * ratio;
-        let first = lo.floor();
-        let last = hi.ceil().min(n_src);
-        let w = [];
-
-        for (let var k = first; k < last; ++k) {
-            let overlap = hi.min((k + 1).to_f()) - lo.max(k.to_f());
-            w.push(overlap / (hi - lo));
-        }
-
-        starts.push(first);
-        weights.push(w);
-    }
-
-    return [starts, weights];
-}
-
-class PixelFont
+export class PixelFont
 {
     // The scale can be fractional. The character cell is rounded up to whole
     // pixels and glyphs are resampled to fill it.
@@ -638,4 +611,31 @@ class PixelFont
 
         return runs;
     }
+}
+
+// For each of n_out output pixels along an axis, find the first source pixel
+// it overlaps and the fraction of the output pixel covered by each one
+fun axis_weights(n_out, n_src)
+{
+    let starts = [];
+    let weights = [];
+    let ratio = n_src.to_f() / n_out.to_f();
+
+    for (let var i = 0; i < n_out; ++i) {
+        let lo = i.to_f() * ratio;
+        let hi = (i + 1).to_f() * ratio;
+        let first = lo.floor();
+        let last = hi.ceil().min(n_src);
+        let w = [];
+
+        for (let var k = first; k < last; ++k) {
+            let overlap = hi.min((k + 1).to_f()) - lo.max(k.to_f());
+            w.push(overlap / (hi - lo));
+        }
+
+        starts.push(first);
+        weights.push(w);
+    }
+
+    return [starts, weights];
 }

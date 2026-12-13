@@ -440,11 +440,11 @@ pub struct Unit
     // Classes declared in this unit
     pub classes: HashMap<String, ClassId>,
 
-    // Functions declared in this unit
-    pub funs: HashMap<String, FunId>,
+    // Exported functions, classes and immutable globals
+    pub exports: HashMap<String, Decl>,
 
-    // Top-level immutable globals declared in this unit
-    pub consts: HashMap<String, u32>,
+    // Names of top-level declarations that are not exported
+    pub private: HashSet<String>,
 
     // Unit-level (top level) function
     pub unit_fn: FunId,

@@ -227,16 +227,16 @@ class FrameStats {
     }
 }
 
-let frame_stats = FrameStats();
+export let frame_stats = FrameStats();
 
-let frame_image = Image(FRAME_WIDTH, FRAME_HEIGHT);
-let frame_buffer = frame_image.bytes;
+export let frame_image = Image(FRAME_WIDTH, FRAME_HEIGHT);
+export let frame_buffer = frame_image.bytes;
 
 // Each render actor owns one horizontal band. These remain full-frame in the
 // main actor and are changed only in the private heap of each worker.
 let var render_y0 = 0;
 let var render_y1 = FRAME_HEIGHT;
-let BAND_HEIGHT = 45;
+export let BAND_HEIGHT = 45;
 
 // --- The s-buffer ---
 
@@ -3109,7 +3109,7 @@ fun draw_flash() {
 // Flash the muzzle of a model held in view this frame, given by its draw list
 // entry, at a point of the model in its own space, which is where the muzzle
 // is. Strength runs from 1 as the shot goes off down to 0, which is no flash.
-fun set_muzzle_flash(inst, px, py, pz, strength) {
+export fun set_muzzle_flash(inst, px, py, pz, strength) {
     flash_strength = 0.0;
     if (inst == nil || strength <= 0.0) return;
 
@@ -3132,7 +3132,7 @@ fun set_muzzle_flash(inst, px, py, pz, strength) {
 
 // --- Flames ---
 
-fun set_glows(list, groups, bolt_list) {
+export fun set_glows(list, groups, bolt_list) {
     glows = list;
     glow_groups = groups;
     bolts = bolt_list;
@@ -3433,7 +3433,7 @@ fun draw_glow_list(first, end) {
 // meters and color, five numbers for each
 let var particles = [];
 
-fun set_particles(list) {
+export fun set_particles(list) {
     particles = list;
 }
 
@@ -3497,7 +3497,7 @@ fun draw_particles() {
 let var tint_color = 0;
 let var tint_amount = 0;
 
-fun set_screen_tint(color, amount) {
+export fun set_screen_tint(color, amount) {
     tint_color = color;
     tint_amount = amount.clip(0, 256);
 }
@@ -3518,7 +3518,7 @@ fun draw_tint() {
 }
 
 // The models to draw from now on, as a list of entries described above
-fun set_draw_list(list) {
+export fun set_draw_list(list) {
     draw_list = list;
 }
 
@@ -3559,7 +3559,7 @@ fun render_frame() {
 
 // Where the camera is and which way it looks, and how far along the lava swell
 // is. This is what each render actor is sent along with its band.
-fun set_view(x, y, z, yaw, pitch, phase) {
+export fun set_view(x, y, z, yaw, pitch, phase) {
     cam_x = x;
     cam_y = y;
     cam_z = z;
@@ -3575,7 +3575,7 @@ fun set_view(x, y, z, yaw, pitch, phase) {
 
 // Turn the view about the way it looks, in radians. Call after set_view(),
 // which levels it.
-fun set_roll(roll) {
+export fun set_roll(roll) {
     sin_roll = roll == 0.0 ? 0.0 : roll.sin();
     cos_roll = roll.cos();
 }
@@ -3622,7 +3622,7 @@ fun prepare_node(node) {
 // Take the tree to draw, and the way to the moon. This has to happen before
 // the render actors are started, since each one gets its own copy of them when
 // it is spawned.
-fun set_scene(root, moon_dir) {
+export fun set_scene(root, moon_dir) {
     prepare_node(root);
     bsp_root = root;
     moon_x = moon_dir[0]; moon_y = moon_dir[1]; moon_z = moon_dir[2];
@@ -3634,11 +3634,11 @@ fun set_scene(root, moon_dir) {
 let var screens = [];
 let var screen_ops = nil;
 
-fun set_screens(list) {
+export fun set_screens(list) {
     screens = list;
 }
 
-fun set_screen_ops(ops) {
+export fun set_screen_ops(ops) {
     screen_ops = ops;
 }
 
@@ -3754,9 +3754,9 @@ fun render_actor_loop() {
 }
 
 let var render_actor_ids = nil;
-let pending_ui_events = [];
+export let pending_ui_events = [];
 
-fun start_render_actors(num_actors) {
+export fun start_render_actors(num_actors) {
     let ids = [];
     for (let var i = 0; i < num_actors; ++i) {
         ids.push($actor_spawn(render_actor_loop));
@@ -3764,7 +3764,7 @@ fun start_render_actors(num_actors) {
     render_actor_ids = ids;
 }
 
-fun render_frame_parallel(frame_id) {
+export fun render_frame_parallel(frame_id) {
     let num_bands = (FRAME_HEIGHT + BAND_HEIGHT - 1).idiv(BAND_HEIGHT);
     let var next_y = 0;
 
@@ -3820,7 +3820,7 @@ fun render_frame_parallel(frame_id) {
     frame_stats.nodes_skipped = rect_nodes_skipped;
 }
 
-fun stop_render_actors() {
+export fun stop_render_actors() {
     for (let var i = 0; i < render_actor_ids.len; ++i) {
         $actor_send(render_actor_ids[i], nil);
     }

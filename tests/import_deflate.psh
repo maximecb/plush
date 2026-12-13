@@ -1,4 +1,4 @@
-from deflate import deflate, inflate, zlib_compress, zlib_decompress, code_lengths;
+from deflate import deflate, inflate, zlib_compress, zlib_decompress;
 
 // Streams produced by zlib, each one made to use a given kind of block
 
@@ -283,43 +283,38 @@ mixed_data.memcpy(pos, mixed_noise, 0, mixed_noise.len);
 mixed_data.push_string(hello);
 round_trip(mixed_data);
 
+// Matches at distances whose symbols occur as often as Fibonacci numbers do,
+// which makes for codes longer than the 15 bits allowed, unless limited.
+// The farthest come first, so that no match is found any nearer than meant.
+fun fibonacci_distances()
+{
+    // Distances for 18 consecutive distance symbols, none divisible by the 7-byte step
+    let bases = [5, 8, 9, 13, 17, 25, 33, 50, 65, 97, 129, 193, 257, 386, 513, 769, 1025, 1537];
+    let bytes = noise(2048, 6);
+    let lits = noise(20000, 7);
+    let var lit_pos = 0;
+    let var count = 1;
+    let var next_count = 1;
+
+    for (let var i = bases.len - 1; i >= 0; i -= 1) {
+        for (let var k = 0; k < count; ++k) {
+            let pos = bytes.len;
+            bytes.resize(pos + 2);
+            bytes.memcpy(pos, lits, lit_pos, 2);
+            lit_pos += 2;
+            push_copy(bytes, bases[i], 5);
+        }
+
+        let sum = count + next_count;
+        count = next_count;
+        next_count = sum;
+    }
+
+    return bytes;
+}
+round_trip(fibonacci_distances());
+
 // The checksum at the end of a zlib stream, big-endian
 let abc = zlib_compress(str_bytes("abc"));
 assert(abc[0] == 0x78);
 assert(abc.load_u32(abc.len - 4) == 0x27_01_4D_02);
-
-// Code lengths stay within the limit even when the frequencies would make
-// a deeper tree, as they do when they grow like Fibonacci numbers
-let fib = Array.with_size(30, 0);
-fib[0] = 1;
-fib[1] = 1;
-for (let var i = 2; i < fib.len; ++i) {
-    fib[i] = fib[i - 1] + fib[i - 2];
-}
-
-for (let var max_len = 7; max_len <= 15; max_len += 8) {
-    let lens = code_lengths(fib, fib.len, max_len);
-
-    // The code is complete: the lengths use up the code space exactly
-    let var space = 0;
-    for (let var i = 0; i < lens.len; ++i) {
-        assert(lens[i] >= 1 && lens[i] <= max_len);
-        space += 1 << (max_len - lens[i]);
-    }
-    assert(space == 1 << max_len);
-
-    // More frequent symbols don't get longer codes
-    for (let var i = 1; i < lens.len; ++i) {
-        assert(lens[i] <= lens[i - 1]);
-    }
-}
-
-// One symbol, or none, still makes a code of two
-let single = Array.with_size(10, 0);
-single[4] = 7;
-let single_lens = code_lengths(single, 10, 15);
-assert(single_lens[4] == 1);
-assert(single_lens[0] == 1);
-let none_lens = code_lengths(Array.with_size(10, 0), 10, 15);
-assert(none_lens[0] == 1);
-assert(none_lens[1] == 1);

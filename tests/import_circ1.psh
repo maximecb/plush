@@ -1,6 +1,6 @@
 from ./import_circ2 import foo2;
 
-fun foo1()
+export fun foo1()
 {
     return 1;
 }

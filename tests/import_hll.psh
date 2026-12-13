@@ -1,25 +1,28 @@
-from hll import HyperLogLog, hash32;
+from hll import HyperLogLog;
 from json import format_json, parse_json;
 
-// Hashes a string with the constants of MurmurHash3_x86_32
-fun murmur3(str, seed)
+// Adding one item sets a single register from its MurmurHash3_x86_32 hash:
+// at precision 16, the top 16 bits pick the register and the low 16 bits
+// determine the rank (or more than 16 if all low 16 bits are zero).
+fun check_hash(str, expected_idx, expected_rank)
 {
-    let bytes = ByteArray.with_size(0);
-    bytes.push_string(str);
-    return hash32(bytes, seed, 0xcc9e2d51, 0x1b873593);
+    let sketch = HyperLogLog(16);
+    sketch.add(str);
+    assert(sketch.registers[expected_idx] == expected_rank);
+    assert(sketch.count() == 1);
 }
 
-// Reference values from the MurmurHash3_x86_32 implementation
-assert(murmur3("", 0) == 0);
-assert(murmur3("", 1) == 0x514e28b7);
-assert(murmur3("abc", 0) == 0xb3dd93fa);
-assert(murmur3("test", 0) == 0xba6bd213);
-assert(murmur3("Hello, world!", 0) == 0xc0363e43);
-assert(murmur3("a", 0x9747b28c) == 0x7fa09ea6);
-assert(murmur3("aa", 0x9747b28c) == 0x5d211726);
-assert(murmur3("aaa", 0x9747b28c) == 0x283e0130);
-assert(murmur3("aaaa", 0x9747b28c) == 0x5a97808a);
-assert(murmur3("The quick brown fox jumps over the lazy dog", 0x9747b28c) == 0x2fa826cd);
+// Reference MurmurHash3_x86_32 values with seed 0:
+// "" -> 0x00000000, "abc" -> 0xb3dd93fa, "test" -> 0xba6bd213,
+// "Hello, world!" -> 0xc0363e43
+let empty_str = HyperLogLog(16);
+empty_str.add("");
+assert(empty_str.registers[0x0000] > 16);
+assert(empty_str.count() == 1);
+
+check_hash("abc", 0xb3dd, 1);
+check_hash("test", 0xba6b, 1);
+check_hash("Hello, world!", 0xc036, 3);
 
 // An empty sketch counts nothing
 let empty = HyperLogLog(12);

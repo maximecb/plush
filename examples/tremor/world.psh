@@ -9,26 +9,26 @@
 from png import load_png;
 from ./screen import ScreenTexture, SCREEN_W, screen_shown;
 
-let TEX_DIR = "examples/tremor/textures/";
+export let TEX_DIR = "examples/tremor/textures/";
 
 // --- Units ---
 
 // World space is metric: positions, distances and speeds are all in meters
 // TEXELS_PER_METER defines the texture density of a face at scale 1
-let TEXELS_PER_METER = 40.0;
+export let TEXELS_PER_METER = 40.0;
 
 // Levels a map may ask for by name, which are turned into a scale on the same
 // curve everything else uses
-let NUM_LEVELS = 16;
+export let NUM_LEVELS = 16;
 
 let PI = 3.14159265358979;
-let PLANE_EPS = 0.00025;
+export let PLANE_EPS = 0.00025;
 let BIG = 409.6;
 
 // The size of the grid lava is cut on, small enough that the swell the renderer
 // gives it reads as a curve, and how far the swell takes it up or down
-let LAVA_GRID = 1.0;
-let SWELL_MAX = 0.3;
+export let LAVA_GRID = 1.0;
+export let SWELL_MAX = 0.3;
 
 // Where the moon hangs in the sky of a map that does not say
 let MOON_AZ = 0.107;       // Radians right of straight ahead
@@ -41,12 +41,12 @@ let var textures_by_path = {};
 
 // Let go of the textures of the last level, as the next one is loaded. Those
 // still in use, by models, stay with them.
-fun forget_textures() {
+export fun forget_textures() {
     textures_by_path = {};
 }
 
 // Loads a texture, which the span loop needs to be power-of-two sized
-fun load_texture(path) {
+export fun load_texture(path) {
     if (textures_by_path.has(path)) return textures_by_path[path];
 
     $println("loading texture " + path);
@@ -138,7 +138,7 @@ fun dominant_axis(nx, ny, nz) {
 // One face: a convex polygon on one plane, its vertices held flat as x, y, z
 // triples. Everything else, the texture mapping included, is taken from `src`,
 // the plane it lies on or the face it was cut from.
-class Face {
+export class Face {
     init(self, verts, src) {
         let nx = src.nx;
         let ny = src.ny;
@@ -324,7 +324,7 @@ class DoorSpec {
 
 // A solid axis-aligned box to collide with, with no faces to draw. The planes
 // are ordered so that the 3rd and 4th bound it below and above.
-fun box_brush(x0, y0, z0, x1, y1, z1) {
+export fun box_brush(x0, y0, z0, x1, y1, z1) {
     let b = Brush([
         Plane(-1.0, 0.0, 0.0, 0.0 - x0), Plane(1.0, 0.0, 0.0, x1),
         Plane(0.0, -1.0, 0.0, 0.0 - y0), Plane(0.0, 1.0, 0.0, y1),
@@ -336,7 +336,7 @@ fun box_brush(x0, y0, z0, x1, y1, z1) {
 }
 
 // Move a box_brush() up or down to span y0..y1
-fun set_box_brush_y(b, y0, y1) {
+export fun set_box_brush_y(b, y0, y1) {
     b.planes[2].d = 0.0 - y0;
     b.planes[3].d = y1;
     b.y0 = y0;
@@ -382,11 +382,11 @@ fun get_tex(w, name) {
 // The texture coordinates of a point on a face, in texels, which is what the
 // span loop carries. The baked light is a function of these, so it has to be
 // laid out on exactly the coordinates the loop hands it.
-fun texel_u(f, x, y, z) {
+export fun texel_u(f, x, y, z) {
     return f.ux * x + f.uy * y + f.uz * z + f.ou;
 }
 
-fun texel_v(f, x, y, z) {
+export fun texel_v(f, x, y, z) {
     return f.vx * x + f.vy * y + f.vz * z + f.ov;
 }
 
@@ -429,7 +429,7 @@ fun plane_quad(p, cx0, cy0, cz0, half) {
 
 // Cut a polygon down to the part of it inside a plane, that is the part with
 // nx*x + ny*y + nz*z <= d. Returns a new vertex list.
-fun clip_poly(poly, nx, ny, nz, d) {
+export fun clip_poly(poly, nx, ny, nz, d) {
     let n = poly.len.idiv(3);
     let out = [];
     for (let var i = 0; i < n; ++i) {
@@ -490,7 +490,7 @@ fun brush_polys(planes) {
     return out;
 }
 
-fun parse_num(s) {
+export fun parse_num(s) {
     let f = s.parse_float();
     if (f != nil) return f;
     let i = s.parse_int(10);
@@ -560,13 +560,13 @@ fun add_brush(w, planes) {
 // write. Quake is Z-up where this game is Y-up, so a point (x, y, z) in the
 // file is (x, z, y) here, scaled from units to meters. One unit is one texel
 // at scale 1, which is the default texture density.
-let UNITS_PER_METER = 40.0;
+export let UNITS_PER_METER = 40.0;
 
 // The spawn point in the file is where the player stands, not where the eye is
 let SPAWN_EYE_HEIGHT = 1.6;
 
 // Read a map file into a new World
-fun load_map(path) {
+export fun load_map(path) {
     let text = $fs_read_file_utf8(path);
     if (text == nil) {
         $println("could not read " + path);
@@ -588,7 +588,7 @@ fun valve_error(li, msg) {
 }
 
 // The words of a face line, which puts spaces around its brackets
-fun valve_words(s) {
+export fun valve_words(s) {
     let raw = s.split(" ");
     let out = [];
     for (let var i = 0; i < raw.len; ++i) {
@@ -1013,7 +1013,7 @@ fun load_valve(w, lines) {
 // lands exactly where that part of the whole face did. That is what lets the
 // tree cut a lit piece up without the fragments parting company: they read the
 // same light field instead of fitting one each.
-fun split_face(f, nx, ny, nz, d) {
+export fun split_face(f, nx, ny, nz, d) {
     let back = clip_poly(f.v, nx, ny, nz, d);
     let front = clip_poly(f.v, 0.0 - nx, 0.0 - ny, 0.0 - nz, 0.0 - d);
     let out = [];
@@ -1079,7 +1079,7 @@ fun slice_axis(f, axis, grid, out) {
 
 // Cut a face into pieces that are each within one cell of a grid. The lava uses
 // this: the renderer works out its swell at the corners of the cells.
-fun subdivide_grid(f, grid, out) {
+export fun subdivide_grid(f, grid, out) {
     let var work = [f];
 
     for (let var axis = 0; axis < 3; ++axis) {
@@ -1168,7 +1168,7 @@ fun face_area(f) {
     return poly_area(f.v);
 }
 
-fun poly_area(v) {
+export fun poly_area(v) {
     let n = v.len.idiv(3);
     let var ax = 0.0; let var ay = 0.0; let var az = 0.0;
     for (let var i = 1; i + 1 < n; ++i) {
@@ -1427,7 +1427,7 @@ class Bsp {
     }
 }
 
-fun build_bsp(face_list) {
+export fun build_bsp(face_list) {
     bsp_nodes = 0;
     bsp_splits = 0;
     let root = bsp_build(face_list);

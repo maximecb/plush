@@ -1,23 +1,23 @@
-let CONST_GLOBAL = 'foo';
+export let CONST_GLOBAL = 'foo';
 
 let var mutable_global = 1;
 
-class Foo
+export class Foo
 {
     init(self) {}
 }
 
-fun ret_1()
+export fun ret_1()
 {
     return 1;
 }
 
-fun call_f(f)
+export fun call_f(f)
 {
     return f();
 }
 
-fun ret_global()
+export fun ret_global()
 {
     return mutable_global;
 }

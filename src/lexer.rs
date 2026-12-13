@@ -186,12 +186,11 @@ pub fn is_reserved(ident: &str) -> bool
         "class" | "extends" |
         "if" | "else" | "loop" | "while" | "for" |
         "return" | "break" | "continue" | "assert" |
-        "instanceof" | "import" |
+        "instanceof" | "import" | "export" |
 
         // Reserved for future use
         "try" | "catch" | "finally" | "throw" |
-        "yield" | "do" | "in" | "match" |
-        "export"
+        "yield" | "do" | "in" | "match"
     )
 }
 
@@ -586,6 +585,12 @@ impl Lexer
         }
 
         return Ok(true);
+    }
+
+    /// Check if a keyword comes next, without consuming it
+    pub fn peek_keyword(&self, keyword: &str) -> bool
+    {
+        self.peek_str(keyword) && !is_ident_ch(self.peek_ch_at(keyword.len()))
     }
 
     /// Match a keyword in the input, ignoring preceding whitespace

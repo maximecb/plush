@@ -34,6 +34,217 @@ let TYPE_RGBA = 6;
 // Bytes per pixel of each color type, 0 for the types that don't exist
 let PIXEL_BYTES = [1, 0, 3, 1, 2, 0, 4];
 
+let GREY_RAMP = make_grey_ramp();
+
+// Decodes the bytes of a PNG file into an Image. Returns nil if the data
+// is not a PNG file, is malformed or cut short, or is in a format that
+// is not supported: only 8 bits per channel, non-interlaced images are.
+export fun decode_png(data)
+{
+    assert(data instanceof ByteArray);
+
+    if (data.len < 8) {
+        return nil;
+    }
+
+    if (data.load_u32(0) != 0x47_4E_50_89 || data.load_u32(4) != 0x0A_1A_0A_0D) {
+        return nil;
+    }
+
+    let var width = 0;
+    let var height = 0;
+    let var color_type = 0;
+    let var px = 0;
+    let var palette = nil;
+
+    // Position and size of each piece of the compressed data
+    let idat_pos = [];
+    let idat_sizes = [];
+    let var idat_size = 0;
+
+    // Walk the chunks, each one a size, a type, a body and a checksum
+    let var pos = 8;
+    loop {
+        if (pos + 12 > data.len) {
+            return nil;
+        }
+
+        let size = load_u32_be(data, pos);
+        let kind = data.load_u32(pos + 4);
+        let body = pos + 8;
+        pos = body + size + 4;
+        if (pos > data.len) {
+            return nil;
+        }
+
+        if (kind == CHUNK_IEND) {
+            break;
+        }
+
+        if (kind == CHUNK_IHDR) {
+            if (size != 13) {
+                return nil;
+            }
+
+            width = load_u32_be(data, body);
+            height = load_u32_be(data, body + 4);
+            color_type = data[body + 9];
+
+            // 8 bits per channel, and no interlacing. The compression
+            // and filter methods only have one valid value.
+            if (data[body + 8] != 8 || data[body + 10] != 0 || data[body + 11] != 0 || data[body + 12] != 0) {
+                return nil;
+            }
+
+            px = color_type < PIXEL_BYTES.len ? PIXEL_BYTES[color_type] : 0;
+        } else if (kind == CHUNK_PLTE) {
+            // Indices past the end of the palette are left black
+            palette = Array.with_size(256, 0xFF_00_00_00);
+            let count = size.idiv(3).min(256);
+            for (let var i = 0; i < count; ++i) {
+                let p = body + 3 * i;
+                palette[i] = 0xFF_00_00_00 | (data[p] << 16) | (data[p + 1] << 8) | data[p + 2];
+            }
+        } else if (kind == CHUNK_TRNS && palette != nil) {
+            // Alpha of the first palette entries, the rest are opaque
+            let count = size.min(256);
+            for (let var i = 0; i < count; ++i) {
+                palette[i] = (palette[i] & 0xFF_FF_FF) | (data[body + i] << 24);
+            }
+        } else if (kind == CHUNK_IDAT) {
+            idat_pos.push(body);
+            idat_sizes.push(size);
+            idat_size += size;
+        }
+    }
+
+    if (width == 0 || height == 0 || px == 0) {
+        return nil;
+    }
+
+    // Greyscale is converted like a palette of greys. Other color types
+    // may have a palette too, but only as a suggestion to ignore.
+    if (color_type == TYPE_GREY) {
+        palette = GREY_RAMP;
+    } else if (color_type != TYPE_PALETTE) {
+        palette = nil;
+    } else if (palette == nil) {
+        return nil;
+    }
+
+    // Deflate can't expand data more than 1032 times. A header asking
+    // for more rows than that allows is wrong, and would allocate memory
+    // for nothing. Dividing keeps huge sizes from overflowing.
+    let stride = width * px;
+    if (height > (1032 * idat_size).idiv(stride + 1)) {
+        return nil;
+    }
+    let raw_size = height * (stride + 1);
+
+    // The compressed data is one stream, split over one or more chunks
+    let idat = ByteArray.with_size(idat_size);
+    let var idat_end = 0;
+    for (let var i = 0; i < idat_pos.len; ++i) {
+        idat.memcpy(idat_end, data, idat_pos[i], idat_sizes[i]);
+        idat_end += idat_sizes[i];
+    }
+
+    let raw = zlib_decompress(idat, raw_size);
+    if (raw == nil || raw.len != raw_size) {
+        return nil;
+    }
+
+    if (!unfilter(raw, height, stride, px)) {
+        return nil;
+    }
+
+    let img = Image(width, height);
+    convert_pixels(img, raw, color_type, palette);
+    return img;
+}
+
+// Reads a PNG file into an Image, see decode_png() for the formats handled.
+// Returns nil if the file can't be read or is not in one of these formats.
+export fun load_png(path)
+{
+    let data = $fs_read_file(path);
+
+    if (data == nil) {
+        return nil;
+    }
+
+    return decode_png(data);
+}
+
+// Encodes an image as the bytes of a PNG file. With keep_alpha true, the
+// alpha channel is kept. With keep_alpha false, the image is stored as
+// opaque RGB, which is smaller, and the alpha values are ignored.
+export fun encode_png(img, keep_alpha)
+{
+    assert(img instanceof Image);
+
+    let width = img.width;
+    let height = img.height;
+    let px = keep_alpha ? 4 : 3;
+    let stride = width * px;
+
+    // The rows, each with its filter type before it, compressed as one
+    // stream. Each row is filtered whichever way looks to compress best.
+    let raw = ByteArray.with_size(height * (stride + 1));
+    let var line = ByteArray.with_size(stride + 1);
+    let var prev = ByteArray.with_size(stride + 1);
+    let trial = ByteArray.with_size(stride);
+    prev.zero_fill();
+
+    for (let var y = 0; y < height; ++y) {
+        get_row(line, img, y, keep_alpha);
+
+        let var best = 0;
+        let var best_cost = -1;
+        for (let var filter = 0; filter < 5; ++filter) {
+            filter_row(trial, 0, line, prev, stride, px, filter);
+            let cost = row_cost(trial, stride);
+            if (best_cost < 0 || cost < best_cost) {
+                best = filter;
+                best_cost = cost;
+            }
+        }
+
+        let pos = y * (stride + 1);
+        raw[pos] = best;
+        filter_row(raw, pos + 1, line, prev, stride, px, best);
+
+        let tmp = prev;
+        prev = line;
+        line = tmp;
+    }
+
+    let out = #[\x 89 50 4E 47 0D 0A 1A 0A];
+
+    // Size, 8 bits per channel, the color type, and no interlacing. The
+    // compression and filter methods only have one valid value.
+    let header = ByteArray.with_size(0);
+    push_u32_be(header, width);
+    push_u32_be(header, height);
+    header.push_u8(8);
+    header.push_u8(keep_alpha ? TYPE_RGBA : TYPE_RGB);
+    header.push_u8(0);
+    header.push_u8(0);
+    header.push_u8(0);
+
+    push_chunk(out, "IHDR", header);
+    push_chunk(out, "IDAT", zlib_compress(raw));
+    push_chunk(out, "IEND", ByteArray.with_size(0));
+    return out;
+}
+
+// Writes an Image to a PNG file, see encode_png() for what keep_alpha does.
+// Returns true on success and false on failure, like $fs_write_file().
+export fun save_png(path, img, keep_alpha)
+{
+    return $fs_write_file(path, encode_png(img, keep_alpha));
+}
+
 // Builds the opaque grey color for each greyscale byte value
 fun make_grey_ramp()
 {
@@ -45,8 +256,6 @@ fun make_grey_ramp()
 
     return ramp;
 }
-
-let GREY_RAMP = make_grey_ramp();
 
 // Reads a big-endian 32-bit integer, which is how PNG stores them
 fun load_u32_be(data, pos)
@@ -247,146 +456,6 @@ fun convert_pixels(img, raw, color_type, palette)
     }
 }
 
-// Decodes the bytes of a PNG file into an Image. Returns nil if the data
-// is not a PNG file, is malformed or cut short, or is in a format that
-// is not supported: only 8 bits per channel, non-interlaced images are.
-fun decode_png(data)
-{
-    assert(data instanceof ByteArray);
-
-    if (data.len < 8) {
-        return nil;
-    }
-
-    if (data.load_u32(0) != 0x47_4E_50_89 || data.load_u32(4) != 0x0A_1A_0A_0D) {
-        return nil;
-    }
-
-    let var width = 0;
-    let var height = 0;
-    let var color_type = 0;
-    let var px = 0;
-    let var palette = nil;
-
-    // Position and size of each piece of the compressed data
-    let idat_pos = [];
-    let idat_sizes = [];
-    let var idat_size = 0;
-
-    // Walk the chunks, each one a size, a type, a body and a checksum
-    let var pos = 8;
-    loop {
-        if (pos + 12 > data.len) {
-            return nil;
-        }
-
-        let size = load_u32_be(data, pos);
-        let kind = data.load_u32(pos + 4);
-        let body = pos + 8;
-        pos = body + size + 4;
-        if (pos > data.len) {
-            return nil;
-        }
-
-        if (kind == CHUNK_IEND) {
-            break;
-        }
-
-        if (kind == CHUNK_IHDR) {
-            if (size != 13) {
-                return nil;
-            }
-
-            width = load_u32_be(data, body);
-            height = load_u32_be(data, body + 4);
-            color_type = data[body + 9];
-
-            // 8 bits per channel, and no interlacing. The compression
-            // and filter methods only have one valid value.
-            if (data[body + 8] != 8 || data[body + 10] != 0 || data[body + 11] != 0 || data[body + 12] != 0) {
-                return nil;
-            }
-
-            px = color_type < PIXEL_BYTES.len ? PIXEL_BYTES[color_type] : 0;
-        } else if (kind == CHUNK_PLTE) {
-            // Indices past the end of the palette are left black
-            palette = Array.with_size(256, 0xFF_00_00_00);
-            let count = size.idiv(3).min(256);
-            for (let var i = 0; i < count; ++i) {
-                let p = body + 3 * i;
-                palette[i] = 0xFF_00_00_00 | (data[p] << 16) | (data[p + 1] << 8) | data[p + 2];
-            }
-        } else if (kind == CHUNK_TRNS && palette != nil) {
-            // Alpha of the first palette entries, the rest are opaque
-            let count = size.min(256);
-            for (let var i = 0; i < count; ++i) {
-                palette[i] = (palette[i] & 0xFF_FF_FF) | (data[body + i] << 24);
-            }
-        } else if (kind == CHUNK_IDAT) {
-            idat_pos.push(body);
-            idat_sizes.push(size);
-            idat_size += size;
-        }
-    }
-
-    if (width == 0 || height == 0 || px == 0) {
-        return nil;
-    }
-
-    // Greyscale is converted like a palette of greys. Other color types
-    // may have a palette too, but only as a suggestion to ignore.
-    if (color_type == TYPE_GREY) {
-        palette = GREY_RAMP;
-    } else if (color_type != TYPE_PALETTE) {
-        palette = nil;
-    } else if (palette == nil) {
-        return nil;
-    }
-
-    // Deflate can't expand data more than 1032 times. A header asking
-    // for more rows than that allows is wrong, and would allocate memory
-    // for nothing. Dividing keeps huge sizes from overflowing.
-    let stride = width * px;
-    if (height > (1032 * idat_size).idiv(stride + 1)) {
-        return nil;
-    }
-    let raw_size = height * (stride + 1);
-
-    // The compressed data is one stream, split over one or more chunks
-    let idat = ByteArray.with_size(idat_size);
-    let var idat_end = 0;
-    for (let var i = 0; i < idat_pos.len; ++i) {
-        idat.memcpy(idat_end, data, idat_pos[i], idat_sizes[i]);
-        idat_end += idat_sizes[i];
-    }
-
-    let raw = zlib_decompress(idat, raw_size);
-    if (raw == nil || raw.len != raw_size) {
-        return nil;
-    }
-
-    if (!unfilter(raw, height, stride, px)) {
-        return nil;
-    }
-
-    let img = Image(width, height);
-    convert_pixels(img, raw, color_type, palette);
-    return img;
-}
-
-// Reads a PNG file into an Image, see decode_png() for the formats handled.
-// Returns nil if the file can't be read or is not in one of these formats.
-fun load_png(path)
-{
-    let data = $fs_read_file(path);
-
-    if (data == nil) {
-        return nil;
-    }
-
-    return decode_png(data);
-}
-
 // --- Encoding ---
 
 // Builds the CRC-32 of each byte value, used to checksum chunks
@@ -544,73 +613,4 @@ fun row_cost(row, stride)
     }
 
     return cost;
-}
-
-// Encodes an image as the bytes of a PNG file. With keep_alpha true, the
-// alpha channel is kept. With keep_alpha false, the image is stored as
-// opaque RGB, which is smaller, and the alpha values are ignored.
-fun encode_png(img, keep_alpha)
-{
-    assert(img instanceof Image);
-
-    let width = img.width;
-    let height = img.height;
-    let px = keep_alpha ? 4 : 3;
-    let stride = width * px;
-
-    // The rows, each with its filter type before it, compressed as one
-    // stream. Each row is filtered whichever way looks to compress best.
-    let raw = ByteArray.with_size(height * (stride + 1));
-    let var line = ByteArray.with_size(stride + 1);
-    let var prev = ByteArray.with_size(stride + 1);
-    let trial = ByteArray.with_size(stride);
-    prev.zero_fill();
-
-    for (let var y = 0; y < height; ++y) {
-        get_row(line, img, y, keep_alpha);
-
-        let var best = 0;
-        let var best_cost = -1;
-        for (let var filter = 0; filter < 5; ++filter) {
-            filter_row(trial, 0, line, prev, stride, px, filter);
-            let cost = row_cost(trial, stride);
-            if (best_cost < 0 || cost < best_cost) {
-                best = filter;
-                best_cost = cost;
-            }
-        }
-
-        let pos = y * (stride + 1);
-        raw[pos] = best;
-        filter_row(raw, pos + 1, line, prev, stride, px, best);
-
-        let tmp = prev;
-        prev = line;
-        line = tmp;
-    }
-
-    let out = #[\x 89 50 4E 47 0D 0A 1A 0A];
-
-    // Size, 8 bits per channel, the color type, and no interlacing. The
-    // compression and filter methods only have one valid value.
-    let header = ByteArray.with_size(0);
-    push_u32_be(header, width);
-    push_u32_be(header, height);
-    header.push_u8(8);
-    header.push_u8(keep_alpha ? TYPE_RGBA : TYPE_RGB);
-    header.push_u8(0);
-    header.push_u8(0);
-    header.push_u8(0);
-
-    push_chunk(out, "IHDR", header);
-    push_chunk(out, "IDAT", zlib_compress(raw));
-    push_chunk(out, "IEND", ByteArray.with_size(0));
-    return out;
-}
-
-// Writes an Image to a PNG file, see encode_png() for what keep_alpha does.
-// Returns true on success and false on failure, like $fs_write_file().
-fun save_png(path, img, keep_alpha)
-{
-    return $fs_write_file(path, encode_png(img, keep_alpha));
 }

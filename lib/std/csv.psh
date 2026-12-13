@@ -29,17 +29,9 @@ let QUOTE = 34;   // "
 let CR = 13;      // \r
 let LF = 10;      // \n
 
-// Takes the bytes gathered so far as a string, and empties the buffer
-fun take_field(buf)
-{
-    let field = String.from_utf8(buf, 0, buf.len);
-    buf.clear();
-    return field;
-}
-
 // Parses text whose fields are separated by a given one-byte separator,
 // e.g. "\t" for tab-separated values
-fun parse_csv_sep(text, sep)
+export fun parse_csv_sep(text, sep)
 {
     assert(text instanceof String);
     assert(sep instanceof String);
@@ -135,14 +127,14 @@ fun parse_csv_sep(text, sep)
 }
 
 // Parses comma-separated text into an array of rows of field strings
-fun parse_csv(text)
+export fun parse_csv(text)
 {
     return parse_csv_sep(text, ",");
 }
 
 // Parses a comma-separated file, returning nil if it can't be read or
 // does not hold valid UTF-8
-fun parse_csv_file(file_path)
+export fun parse_csv_file(file_path)
 {
     let text = $fs_read_file_utf8(file_path);
     if (text == nil) {
@@ -150,6 +142,44 @@ fun parse_csv_file(file_path)
     }
 
     return parse_csv(text);
+}
+
+// Formats rows of fields as text, with a given one-byte separator
+export fun format_csv_sep(rows, sep)
+{
+    assert(sep instanceof String);
+    assert(sep.len == 1);
+
+    let out = ByteArray.with_size(0);
+
+    for (let var i = 0; i < rows.len; ++i) {
+        let row = rows[i];
+
+        for (let var j = 0; j < row.len; ++j) {
+            if (j > 0) {
+                out.push_string(sep);
+            }
+            out.push_string(format_csv_field(row[j], sep));
+        }
+
+        out.push_u8(LF);
+    }
+
+    return take_field(out);
+}
+
+// Formats rows of fields as comma-separated text, one row per line
+export fun format_csv(rows)
+{
+    return format_csv_sep(rows, ",");
+}
+
+// Takes the bytes gathered so far as a string, and empties the buffer
+fun take_field(buf)
+{
+    let field = String.from_utf8(buf, 0, buf.len);
+    buf.clear();
+    return field;
 }
 
 // Formats one field, quoting it if it contains anything that would
@@ -185,34 +215,4 @@ fun format_csv_field(field, sep)
     buf.push_u8(QUOTE);
 
     return take_field(buf);
-}
-
-// Formats rows of fields as text, with a given one-byte separator
-fun format_csv_sep(rows, sep)
-{
-    assert(sep instanceof String);
-    assert(sep.len == 1);
-
-    let out = ByteArray.with_size(0);
-
-    for (let var i = 0; i < rows.len; ++i) {
-        let row = rows[i];
-
-        for (let var j = 0; j < row.len; ++j) {
-            if (j > 0) {
-                out.push_string(sep);
-            }
-            out.push_string(format_csv_field(row[j], sep));
-        }
-
-        out.push_u8(LF);
-    }
-
-    return take_field(out);
-}
-
-// Formats rows of fields as comma-separated text, one row per line
-fun format_csv(rows)
-{
-    return format_csv_sep(rows, ",");
 }

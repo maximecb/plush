@@ -34,8 +34,6 @@
 
 from base64 import base64_encode, base64_decode;
 
-let MASK = 0xFFFFFFFF;
-
 let MIN_PRECISION = 4;
 let MAX_PRECISION = 16;
 
@@ -43,98 +41,8 @@ let MAX_PRECISION = 16;
 // large registers from producing an estimate outside the integer range
 let MAX_COUNT = 1 << 60;
 
-// Multiplies two 32-bit integers modulo 2^32, staying within fixnum range
-fun mul32(a, b)
-{
-    let lo = (a & 0xFFFF) * b;
-    let hi = ((a >> 16) * b) & 0xFFFF;
-    return (lo + (hi << 16)) & MASK;
-}
-
-// Scrambles one 32-bit block of input before it is mixed into the hash
-fun mix_block(k, c1, c2)
-{
-    let k1 = mul32(k, c1);
-    let k2 = ((k1 << 15) | (k1 >> 17)) & MASK;
-    return mul32(k2, c2);
-}
-
-// Computes a 32-bit hash of a ByteArray, following MurmurHash3. With
-// c1 = 0xcc9e2d51 and c2 = 0x1b873593, this is MurmurHash3_x86_32.
-fun hash32(bytes, seed, c1, c2)
-{
-    let n = bytes.len;
-    let var h = seed;
-    let var i = 0;
-
-    // Mix in the full 4-byte little-endian blocks
-    while (i + 4 <= n) {
-        h = h ^ mix_block(bytes.load_u32(i), c1, c2);
-        h = ((h << 13) | (h >> 19)) & MASK;
-        h = (h * 5 + 0xe6546b64) & MASK;
-        i = i + 4;
-    }
-
-    // Mix in the 1 to 3 bytes left over
-    if (i < n) {
-        let var k = 0;
-        for (let var j = n - 1; j >= i; --j)
-            k = (k << 8) | bytes[j];
-        h = h ^ mix_block(k, c1, c2);
-    }
-
-    // Final avalanche, so that every input bit affects every output bit
-    h = h ^ n;
-    h = h ^ (h >> 16);
-    h = mul32(h, 0x85ebca6b);
-    h = h ^ (h >> 13);
-    h = mul32(h, 0xc2b2ae35);
-    return h ^ (h >> 16);
-}
-
-// Sums the series behind the estimator's correction for empty registers
-fun sigma(x)
-{
-    let var x = x;
-    let var y = 1.0;
-    let var z = x;
-
-    // Iterate until the sum stops changing
-    loop {
-        x = x * x;
-        let prev = z;
-        z = z + x * y;
-        y = y + y;
-
-        if (z == prev)
-            return z;
-    }
-}
-
-// Sums the series behind the estimator's correction for saturated registers
-fun tau(x)
-{
-    if (x == 0.0 || x == 1.0)
-        return 0.0;
-
-    let var x = x;
-    let var y = 1.0;
-    let var z = 1.0 - x;
-
-    // Iterate until the sum stops changing
-    loop {
-        x = x.sqrt();
-        let prev = z;
-        y = y * 0.5;
-        z = z - (1.0 - x) * (1.0 - x) * y;
-
-        if (z == prev)
-            return z / 3.0;
-    }
-}
-
 // Estimates the number of distinct items added to it
-class HyperLogLog
+export class HyperLogLog
 {
     // The precision p is between 4 and 16, and 2^p registers are used
     init(self, precision)
@@ -273,5 +181,97 @@ class HyperLogLog
         let hll = HyperLogLog(p);
         hll.registers = regs;
         return hll;
+    }
+}
+
+let MASK = 0xFFFFFFFF;
+
+// Multiplies two 32-bit integers modulo 2^32, staying within fixnum range
+fun mul32(a, b)
+{
+    let lo = (a & 0xFFFF) * b;
+    let hi = ((a >> 16) * b) & 0xFFFF;
+    return (lo + (hi << 16)) & MASK;
+}
+
+// Scrambles one 32-bit block of input before it is mixed into the hash
+fun mix_block(k, c1, c2)
+{
+    let k1 = mul32(k, c1);
+    let k2 = ((k1 << 15) | (k1 >> 17)) & MASK;
+    return mul32(k2, c2);
+}
+
+// Computes a 32-bit hash of a ByteArray, following MurmurHash3. With
+// c1 = 0xcc9e2d51 and c2 = 0x1b873593, this is MurmurHash3_x86_32.
+fun hash32(bytes, seed, c1, c2)
+{
+    let n = bytes.len;
+    let var h = seed;
+    let var i = 0;
+
+    // Mix in the full 4-byte little-endian blocks
+    while (i + 4 <= n) {
+        h = h ^ mix_block(bytes.load_u32(i), c1, c2);
+        h = ((h << 13) | (h >> 19)) & MASK;
+        h = (h * 5 + 0xe6546b64) & MASK;
+        i = i + 4;
+    }
+
+    // Mix in the 1 to 3 bytes left over
+    if (i < n) {
+        let var k = 0;
+        for (let var j = n - 1; j >= i; --j)
+            k = (k << 8) | bytes[j];
+        h = h ^ mix_block(k, c1, c2);
+    }
+
+    // Final avalanche, so that every input bit affects every output bit
+    h = h ^ n;
+    h = h ^ (h >> 16);
+    h = mul32(h, 0x85ebca6b);
+    h = h ^ (h >> 13);
+    h = mul32(h, 0xc2b2ae35);
+    return h ^ (h >> 16);
+}
+
+// Sums the series behind the estimator's correction for empty registers
+fun sigma(x)
+{
+    let var x = x;
+    let var y = 1.0;
+    let var z = x;
+
+    // Iterate until the sum stops changing
+    loop {
+        x = x * x;
+        let prev = z;
+        z = z + x * y;
+        y = y + y;
+
+        if (z == prev)
+            return z;
+    }
+}
+
+// Sums the series behind the estimator's correction for saturated registers
+fun tau(x)
+{
+    if (x == 0.0 || x == 1.0)
+        return 0.0;
+
+    let var x = x;
+    let var y = 1.0;
+    let var z = 1.0 - x;
+
+    // Iterate until the sum stops changing
+    loop {
+        x = x.sqrt();
+        let prev = z;
+        y = y * 0.5;
+        z = z - (1.0 - x) * (1.0 - x) * y;
+
+        if (z == prev)
+            return z / 3.0;
     }
 }

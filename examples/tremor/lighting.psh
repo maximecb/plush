@@ -17,7 +17,7 @@ from ./world import NUM_LEVELS, PLANE_EPS, LAVA_GRID, Face, texel_u, texel_v, cl
 // channels: see the span loop. Stopping at 255 rather than 256 keeps the
 // product off the sixteenth bit. The endpoint clamps below keep the multiplier
 // in that range, making spilling one channel into the next impossible.
-let SHADE_MAX = 255.0;
+export let SHADE_MAX = 255.0;
 
 // How dark an unlit surface goes and how bright a fully lit one gets. Quake's
 // rooms are mostly dark with pools of light around the fixtures, so the floor
@@ -185,7 +185,7 @@ fun seg_blocked(b, ax, ay, az, dx, dy, dz, lx, ly, lz, hx, hy, hz, min_t) {
 }
 
 // Does any brush stand between these two points?
-fun occluded(ax, ay, az, bx, by, bz) {
+export fun occluded(ax, ay, az, bx, by, bz) {
     let dx = bx - ax; let dy = by - ay; let dz = bz - az;
     let min_t = SHADOW_MIN_DEPTH / (dx * dx + dy * dy + dz * dz).sqrt().max(0.000001);
 
@@ -290,7 +290,7 @@ fun occluded(ax, ay, az, bx, by, bz) {
 // running along a face, or clipping a corner, does not.
 let CROSS_MIN_DEPTH = 0.05;
 
-fun brushes_crossed(ax, ay, az, bx, by, bz, most) {
+export fun brushes_crossed(ax, ay, az, bx, by, bz, most) {
     let dx = bx - ax; let dy = by - ay; let dz = bz - az;
     let len = (dx * dx + dy * dy + dz * dz).sqrt();
     if (len < 0.000001) return 0;
@@ -1304,7 +1304,7 @@ fun bounce_room(r, g, b) {
 // The light level on a surface facing (nx, ny, nz) that is not in the bake, such
 // as a door, from a point just off it. It is drawn without colour, so this is the
 // brightness of the three channels together. Only works once light_world has run.
-fun light_level_facing(x, y, z, nx, ny, nz) {
+export fun light_level_facing(x, y, z, nx, ny, nz) {
     lamps_at(lights, x, y, z, nx, ny, nz);
     let lr = MIN_LIGHT + dir_r;
     let lg = MIN_LIGHT + dir_g;
@@ -1321,7 +1321,7 @@ fun light_level_facing(x, y, z, nx, ny, nz) {
 // There is no surface to face the lamps, so each one counts as much as it
 // would for a surface turned half towards it. This only works once
 // light_world has run.
-fun light_level_at(x, y, z) {
+export fun light_level_at(x, y, z) {
     let var lr = MIN_LIGHT;
     let var lg = MIN_LIGHT;
     let var lb = MIN_LIGHT;
@@ -2619,7 +2619,7 @@ fun lights_for(f) {
 // is a seam down the middle of a surface the map never divided. Baking first
 // leaves the tree nothing to disagree about: it inherits a light field rather
 // than fitting one.
-fun light_world(w) {
+export fun light_world(w) {
     brushes = w.brushes;
     lights = w.lights;
     moon_light = w.moon_light;

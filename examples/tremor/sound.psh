@@ -1296,11 +1296,11 @@ fun audio_actor() {
 let var sound_actor = nil;
 
 // Start the audio actor. Call this early, before the world is loaded.
-fun start_sound() {
+export fun start_sound() {
     sound_actor = $actor_spawn(audio_actor);
 }
 
-fun stop_sound() {
+export fun stop_sound() {
     if (sound_actor == nil) return;
     $actor_send(sound_actor, SoundStop());
     $actor_join(sound_actor);
@@ -1308,7 +1308,7 @@ fun stop_sound() {
 }
 
 // Play a sound at a level from 0 to 1. Does nothing if sound isn't started.
-fun play_sound(kind, gain, param) {
+export fun play_sound(kind, gain, param) {
     if (sound_actor == nil) return;
     $actor_send(sound_actor, SoundPlay(kind, gain, param, 0.0));
 }
@@ -1319,7 +1319,7 @@ let SOUND_REF_DIST = 6.0;
 // Play a sound made somewhere in the world, quieter the further it is from
 // the listener, and quieter and duller for each of the `walls` brushes in
 // between. There is one channel, so it can't tell which side it came from.
-fun play_sound_at(kind, x, y, z, lx, ly, lz, gain, param, walls) {
+export fun play_sound_at(kind, x, y, z, lx, ly, lz, gain, param, walls) {
     let dx = x - lx; let dy = y - ly; let dz = z - lz;
     let d = (dx * dx + dy * dy + dz * dz).sqrt();
     let through = muffle_through(d).pow(walls.to_f());

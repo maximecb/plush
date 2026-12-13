@@ -33,68 +33,14 @@ class Required
 }
 
 // Default for an argument that must be given
-let REQUIRED = Required();
+export let REQUIRED = Required();
 
 let DASH = 45;     // -
 let DOT = 46;      // .
 let ZERO = 48;     // 0
 let NINE = 57;     // 9
 
-// Turns an argument name into its result key, e.g. tex-size to tex_size
-fun name_to_key(name)
-{
-    let parts = name.split("-");
-    let var key = parts[0];
-    for (let var i = 1; i < parts.len; ++i) {
-        key = key + "_" + parts[i];
-    }
-    return key;
-}
-
-fun is_digit(b)
-{
-    return b >= ZERO && b <= NINE;
-}
-
-fun is_letter(b)
-{
-    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
-}
-
-// Whether an argument names an option rather than being a value. A lone
-// dash is a value, conventionally standing for stdin or stdout.
-fun is_option(arg)
-{
-    if (arg.len < 2 || arg.byte_at(0) != DASH) {
-        return false;
-    }
-
-    // Negative numbers such as -5 and -.5
-    let b = arg.byte_at(1);
-    return !is_digit(b) && b != DOT;
-}
-
-// Text for a default value in the help, nil when there is none to show
-fun default_text(spec)
-{
-    let d = spec.default;
-    if (d == nil || d instanceof Required || spec.type == "flag") {
-        return nil;
-    }
-    if (d instanceof String) {
-        return d == "" ? nil : d;
-    }
-
-    // Keep a decimal point on whole floats, so that 0.0 does not read as an integer
-    let s = d.to_s();
-    if (d instanceof Float64 && s.find(".") == nil && s.find("e") == nil) {
-        return s + ".0";
-    }
-
-    return s;
-}
-
-class ArgParser
+export class ArgParser
 {
     init(self, desc)
     {
@@ -503,4 +449,58 @@ fun values_has(values, s)
         }
     }
     return false;
+}
+
+// Turns an argument name into its result key, e.g. tex-size to tex_size
+fun name_to_key(name)
+{
+    let parts = name.split("-");
+    let var key = parts[0];
+    for (let var i = 1; i < parts.len; ++i) {
+        key = key + "_" + parts[i];
+    }
+    return key;
+}
+
+fun is_digit(b)
+{
+    return b >= ZERO && b <= NINE;
+}
+
+fun is_letter(b)
+{
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+}
+
+// Whether an argument names an option rather than being a value. A lone
+// dash is a value, conventionally standing for stdin or stdout.
+fun is_option(arg)
+{
+    if (arg.len < 2 || arg.byte_at(0) != DASH) {
+        return false;
+    }
+
+    // Negative numbers such as -5 and -.5
+    let b = arg.byte_at(1);
+    return !is_digit(b) && b != DOT;
+}
+
+// Text for a default value in the help, nil when there is none to show
+fun default_text(spec)
+{
+    let d = spec.default;
+    if (d == nil || d instanceof Required || spec.type == "flag") {
+        return nil;
+    }
+    if (d instanceof String) {
+        return d == "" ? nil : d;
+    }
+
+    // Keep a decimal point on whole floats, so that 0.0 does not read as an integer
+    let s = d.to_s();
+    if (d instanceof Float64 && s.find(".") == nil && s.find("e") == nil) {
+        return s + ".0";
+    }
+
+    return s;
 }

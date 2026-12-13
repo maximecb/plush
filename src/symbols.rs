@@ -410,45 +410,27 @@ impl Unit
         for import in &self.imports {
             let unit = &prog.units[&import.full_path];
 
-            // If we should import all available symbols
+            // If we should import all exported symbols
             if import.import_all {
-                for (symbol, fun_id) in &unit.funs {
-                    env.define(symbol, Decl::Fun { id: *fun_id });
-                }
-
-                for (symbol, class_id) in &unit.classes {
-                    env.define(symbol, Decl::Class { id: *class_id });
-                }
-
-                for (symbol, global_idx) in &unit.consts {
-                    env.define(symbol, Decl::Global { idx: *global_idx, mutable: false });
+                for (symbol, decl) in &unit.exports {
+                    env.define(symbol, *decl);
                 }
             }
 
             // For each imported symbol
             for symbol in &import.symbols {
-                // If the unit defines this function
-                if let Some(fun_id) = unit.funs.get(symbol) {
-                    env.define(symbol, Decl::Fun { id: *fun_id });
+                if let Some(decl) = unit.exports.get(symbol) {
+                    env.define(symbol, *decl);
                     continue;
                 }
 
-                // If the unit defines this class
-                if let Some(class_id) = unit.classes.get(symbol) {
-                    env.define(symbol, Decl::Class { id: *class_id });
-                    continue;
-                }
+                let msg = if unit.private.contains(symbol) {
+                    format!("symbol `{}` is not exported by imported unit", symbol)
+                } else {
+                    format!("symbol `{}` not defined by imported unit", symbol)
+                };
 
-                // If the unit defines this immutable constant
-                if let Some(global_idx) = unit.consts.get(symbol) {
-                    env.define(symbol, Decl::Global { idx: *global_idx, mutable: false });
-                    continue;
-                }
-
-                return ParseError::with_pos(
-                    &format!("symbol `{}` not defined by imported unit", symbol),
-                    &import.pos
-                );
+                return ParseError::with_pos(&msg, &import.pos);
             }
         }
 
@@ -1077,5 +1059,50 @@ mod tests
         fails("loop { let f = || { break; }; }");
         fails("class Foo { m(self) { continue; } } loop { break; }");
         fails("for (break; true;) {}");
+    }
+
+    fn fails_with(src: &str, msg: &str)
+    {
+        dbg!(src);
+        let mut input = Lexer::new(src, "src").unwrap();
+        let mut prog = parse_program(&mut input).unwrap();
+        let err = prog.resolve_syms().unwrap_err();
+        assert_eq!(err.msg, msg);
+    }
+
+    #[test]
+    fn exports()
+    {
+        // Exported symbols remain usable within their own unit
+        succeeds("export let X = 1; export class C {} export fun f() { return X; }");
+
+        // Importing exported functions, classes and immutable globals succeeds
+        succeeds("from ./tests/import_1b import CONST_GLOBAL, Foo, ret_1; let x = CONST_GLOBAL; let y = ret_1(); let o = Foo();");
+        succeeds("from ./tests/import_dag3 import SOME_CONST, f3, f4; let x = SOME_CONST + f3() + f4();");
+
+        // Wildcard import brings in exported symbols, but not private ones
+        succeeds("from ./tests/import_dag3 import *; let x = SOME_CONST + f3() + f4();");
+        fails("from ./tests/import_dag3 import *; let x = PRIVATE_CONST;");
+        fails("from ./tests/import_dag3 import *; let x = g3;");
+
+        // Importing unexported declarations produces a distinct error message
+        fails_with(
+            "from ./tests/import_dag3 import PRIVATE_CONST;",
+            "symbol `PRIVATE_CONST` is not exported by imported unit"
+        );
+        fails_with(
+            "from ./tests/import_1b import mutable_global;",
+            "symbol `mutable_global` is not exported by imported unit"
+        );
+        fails_with(
+            "from hll import hash32;",
+            "symbol `hash32` is not exported by imported unit"
+        );
+
+        // Importing a symbol that does not exist at all
+        fails_with(
+            "from ./tests/import_dag3 import no_such_sym;",
+            "symbol `no_such_sym` not defined by imported unit"
+        );
     }
 }

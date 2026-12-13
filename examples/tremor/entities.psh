@@ -14,7 +14,7 @@ from ./screen import SCREEN_COLS, OP_CLEAR, OP_CHAR, OP_CURSOR, OP_SCROLL;
 
 // --- Player ---
 
-let EYE_HEIGHT = 1.6;
+export let EYE_HEIGHT = 1.6;
 let PLAYER_RADIUS = 0.45;
 let PLAYER_HEIGHT = 1.7;
 let STEP_HEIGHT = 0.7;
@@ -26,11 +26,11 @@ let FLY_SPEED = 22.5;
 // to hop onto the low ledges, but nowhere near the parapet
 let JUMP_SPEED = 8.25;
 
-let TURN_SPEED = 2.6;
-let MOUSE_SENS = 0.0032;
+export let TURN_SPEED = 2.6;
+export let MOUSE_SENS = 0.0032;
 
 // Look up/down limit. Just shy of fully up/down.
-let PITCH_LIMIT = 1.55;
+export let PITCH_LIMIT = 1.55;
 
 let MAX_HEALTH = 100;
 let MAX_SHELLS = 50;
@@ -440,7 +440,7 @@ fun segment_hits_box(ax, ay, az, bx, by, bz, b) {
 // models, but not walls, so motes walls hide are left out. Each mote is
 // traced on its own, so that bars hide the share of them they cover,
 // wherever the eye is. None are traced for a relic behind the eye or far off.
-fun update_auras(ex, ey, ez, fx, fy, fz, out) {
+export fun update_auras(ex, ey, ez, fx, fy, fz, out) {
     for (let var k = 0; k < relics.len; ++k) {
         let r = relics[k];
         let cx = r.x - ex; let cy = r.y + AURA_MID - ey; let cz = r.z - ez;
@@ -632,7 +632,7 @@ class Portal extends Entity {
     }
 }
 
-fun update_portals(ex, ey, ez, out) {
+export fun update_portals(ex, ey, ez, out) {
     for (let var i = 0; i < portals.len; ++i) portals[i].draw(ex, ey, ez, out);
 }
 
@@ -836,7 +836,7 @@ class Flame extends Entity {
 
 // Add the glows of every flame near the eye at (ex, ey, ez), looking along
 // (fx, fy, fz), to a list, and a group for each flame's to another
-fun update_flames(ex, ey, ez, fx, fy, fz, glows, groups) {
+export fun update_flames(ex, ey, ez, fx, fy, fz, glows, groups) {
     for (let var i = 0; i < flames.len; ++i) flames[i].draw(ex, ey, ez, fx, fy, fz, glows, groups);
 }
 
@@ -1148,7 +1148,7 @@ class Lightning extends Entity {
 
 // Add the bolts of every arc near the eye at (ex, ey, ez), looking along
 // (fx, fy, fz), to a list, with their glows and groups
-fun update_lightning(ex, ey, ez, fx, fy, fz, glows, groups, bolts) {
+export fun update_lightning(ex, ey, ez, fx, fy, fz, glows, groups, bolts) {
     for (let var i = 0; i < lightnings.len; ++i) lightnings[i].draw(ex, ey, ez, fx, fy, fz, glows, groups, bolts);
 }
 
@@ -1190,7 +1190,7 @@ fun spawn_entity(spec) {
 
 // Make every entity a map places, doors and monsters included. This has to
 // come after the light bake, which doors are left out of.
-fun spawn_entities(w, player) {
+export fun spawn_entities(w, player) {
     let out = [];
     spawn_placed(w, player, out);
     for (let var i = 0; i < w.door_specs.len; ++i) out.push(Door(w, w.door_specs[i], player));
@@ -1265,7 +1265,7 @@ fun spawn_placed(w, player, out) {
 
 // Sounds that entities other than the player make, as [kind, x, y, z, param,
 // gain], for the game to play and then clear
-let sound_events = [];
+export let sound_events = [];
 
 fun emit_sound(kind, x, y, z, param, gain) {
     sound_events.push([kind, x, y, z, param, gain]);
@@ -2725,7 +2725,7 @@ let GIB_SINK_SPEED = 0.35;
 let gib_models = [];
 
 // Make the shapes of the lumps. Call this before the render actors start.
-fun load_gibs() {
+export fun load_gibs() {
     let img = load_texture(TEX_DIR + GIB_TEX + ".png");
     for (let var i = 0; i < GIB_SHAPES; ++i) {
         gib_models.push(add_model("gib " + i.to_s(), blob_model(7919 * (i + 1), img)));
@@ -2838,7 +2838,7 @@ class GibChute extends Entity {
 }
 
 // Move the lumps on, and add one draw list entry for each to list
-fun update_gibs(dt, list) {
+export fun update_gibs(dt, list) {
     // The oldest come first, so those over the limit are at the front
     let var keep = 0;
     for (let var i = 0; i < gibs.len; ++i) {
@@ -2905,7 +2905,7 @@ fun update_gibs(dt, list) {
 // Move the drops on and let them fall, and hand the renderer those the eye at
 // (ex, ey, ez) can see, as set_particles() takes them. Particles are drawn
 // over everything, so one a wall hides has to be left out here.
-fun update_blood(dt, ex, ey, ez) {
+export fun update_blood(dt, ex, ey, ez) {
     let out = [];
     for (let var i = drops.len - 1; i >= 0; --i) {
         let d = drops[i];
@@ -2993,7 +2993,7 @@ fun closest_on_segments(a0x, a0y, a0z, a1x, a1y, a1z, b0x, b0y, b0z, b1x, b1y, b
 // spider along the surface it is on. The player is one of them, though not in
 // the list. Every pair is tried, which is cheap for the few dozen monsters a
 // level has, and the spheres round them rule most pairs out at once.
-fun separate_bodies(player, list) {
+export fun separate_bodies(player, list) {
     solids.resize(0, nil);
     caps.resize(0, nil);
     player.push_x = 0.0; player.push_y = 0.0; player.push_z = 0.0;
@@ -3042,7 +3042,7 @@ fun separate_bodies(player, list) {
 
 // Let the player touch whatever entities they overlap, and take out of the
 // list those that are used up by it, and monsters that are gone
-fun touch_entities(w, player, list) {
+export fun touch_entities(w, player, list) {
     for (let var i = list.len - 1; i >= 0; --i) {
         let e = list[i];
         if (e instanceof Monster) {
@@ -3216,7 +3216,7 @@ fun sword_blow(player, list) {
 // Use the weapon the player just fired: the shotgun's pellets fly at once,
 // while the sword strikes through the cut of its swing, which strike() sees
 // to
-fun attack(player, list) {
+export fun attack(player, list) {
     if (player.weapon == "shotgun") shoot(player, list);
     else if (player.weapon == "sword") {
         player.blow_due = true;
@@ -3225,7 +3225,7 @@ fun attack(player, list) {
 }
 
 // Through the cut of a swing, strike whatever comes within the sword's reach
-fun strike(player, list) {
+export fun strike(player, list) {
     if (!player.blow_due || player.shot_time < SWING_BACK) return;
     if (player.weapon != "sword" || player.dead || player.shot_time > SWING_BACK + SWING_CUT) {
         player.blow_due = false;
@@ -3273,11 +3273,11 @@ fun smooth(t) {
 
 // Load the model of every weapon, which has to happen before the render
 // actors are spawned, whether or not the map has one lying about
-fun load_weapons() {
+export fun load_weapons() {
     for (let var i = 0; i < WEAPONS.len; ++i) held_pose(WEAPONS[i]);
 }
 
-class Player extends Entity {
+export class Player extends Entity {
     init(self, x, y, z, yaw) {
         Entity.init(self, x, y, z, yaw);
         self.radius = PLAYER_RADIUS;
@@ -3832,7 +3832,7 @@ fun burn(e) {
 }
 
 // Each tick, hurt the player and every monster by what they are in
-fun apply_hazards(player, list, dt) {
+export fun apply_hazards(player, list, dt) {
     hazard_wait = hazard_wait - dt;
     if (hazard_wait > 0.0) return;
     hazard_wait = hazard_wait + HAZARD_TICK;
@@ -3848,7 +3848,7 @@ fun apply_hazards(player, list, dt) {
 // --- Starting over ---
 
 // Forget what the entities of a level left behind them
-fun clear_level() {
+export fun clear_level() {
     relics.resize(0, nil);
     portals.resize(0, nil);
     flames.resize(0, nil);
@@ -3885,7 +3885,7 @@ let SCREEN_VIEW_COS = 0.4;
 let SCREEN_LOOK_TIME = 0.1;
 
 // The terminals of the level
-let terminals = [];
+export let terminals = [];
 
 // Break a message up into lines that fit the screen, at its line breaks and
 // between words, and through a word too long for a line
@@ -4050,14 +4050,14 @@ class Terminal {
     }
 }
 
-fun make_terminals(w) {
+export fun make_terminals(w) {
     terminals.resize(0, nil);
     for (let var i = 0; i < w.terminal_specs.len; ++i) terminals.push(Terminal(w.terminal_specs[i]));
 }
 
 // Type on every terminal the eye can see, and hand back what changed on their
 // screens, or nil for nothing
-fun update_terminals(dt, ex, ey, ez, fx, fy, fz) {
+export fun update_terminals(dt, ex, ey, ez, fx, fy, fz) {
     let var ops = nil;
     for (let var i = 0; i < terminals.len; ++i) {
         let t = terminals[i];
@@ -4075,7 +4075,7 @@ fun update_terminals(dt, ex, ey, ez, fx, fy, fz) {
 // entity as the map placed it. Doors are shut again and elevators sent back
 // up rather than made anew, since each has a model the render actors were
 // started with.
-fun restart_level(w, player, list) {
+export fun restart_level(w, player, list) {
     let doors = [];
     for (let var i = 0; i < list.len; ++i) {
         if (list[i] instanceof Door || list[i] instanceof Elevator) {

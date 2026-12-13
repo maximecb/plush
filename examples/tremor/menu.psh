@@ -811,7 +811,7 @@ class Menu {
 
 // Show the maps in a directory until the player picks one, and return its
 // path, or nil if they quit
-fun run_menu(window, img, dir) {
+export fun run_menu(window, img, dir) {
     let maps = list_maps(dir);
     if (maps == nil || maps.len == 0) {
         $println("no maps found in " + dir + ", run from the repository root or give a map file");

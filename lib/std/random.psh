@@ -10,7 +10,7 @@
 // numbers never allocates.
 
 // Base class for generators. Subclasses define next_u32().
-class RNG
+export class RNG
 {
     // Returns a uniformly distributed integer in [0, 2^32)
     next_u32(self)
@@ -103,7 +103,7 @@ class RNG
 // Xoshiro128++ by Blackman and Vigna, with 128 bits of state and a period
 // of 2^128 - 1. It uses only 32-bit additions, xors and shifts, so it fits
 // in fixnums. See https://prng.di.unimi.it/
-class Xoshiro128 extends RNG
+export class Xoshiro128 extends RNG
 {
     init(self, seed)
     {

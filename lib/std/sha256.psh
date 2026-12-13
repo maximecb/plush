@@ -14,6 +14,104 @@
 // ByteArray reads integers little-endian, so digest.get_u32(0) is not the
 // number spelled by the first 8 hex digits.
 
+// Returns the SHA-256 digest of a ByteArray or String, as 32 bytes
+export fun sha256(data)
+{
+    let hasher = SHA256();
+    hasher.update(data);
+    return hasher.digest();
+}
+
+// Incremental SHA-256 hasher
+export class SHA256
+{
+    init(self)
+    {
+        self.h = [
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+        ];
+
+        self.w = Array.with_size(64, 0);
+
+        // The start of an incomplete block, waiting for more data
+        self.buf = ByteArray.with_size(64);
+        self.buf_len = 0;
+
+        // Message length so far, in bytes
+        self.msg_len = 0;
+    }
+
+    // Appends data to the message, as a ByteArray or a String
+    update(self, data)
+    {
+        let bytes = to_bytes(data);
+        let n = bytes.len;
+        let var i = 0;
+
+        self.msg_len = self.msg_len + n;
+
+        // Complete a block started by an earlier update
+        if (self.buf_len > 0) {
+            let take = (64 - self.buf_len).min(n);
+            self.buf.memcpy(self.buf_len, bytes, 0, take);
+            self.buf_len = self.buf_len + take;
+            i = take;
+
+            if (self.buf_len < 64) {
+                return;
+            }
+
+            compress(self.h, self.w, self.buf, 0);
+            self.buf_len = 0;
+        }
+
+        // Whole blocks are read straight from the input
+        while (i + 64 <= n) {
+            compress(self.h, self.w, bytes, i);
+            i = i + 64;
+        }
+
+        // Keep the rest for later
+        self.buf.memcpy(0, bytes, i, n - i);
+        self.buf_len = n - i;
+    }
+
+    // Returns the digest of the message so far, as 32 bytes. The hasher is
+    // left unchanged, so more data can still be appended afterwards.
+    digest(self)
+    {
+        let h = self.h.slice(0, 8);
+
+        // Padding is a 1 bit, zeros, then the length in bits as a 64-bit
+        // big-endian number, which may spill into a second block
+        let tail_len = self.buf_len < 56 ? 64 : 128;
+        let tail = ByteArray.with_size(tail_len);
+        tail.zero_fill();
+        tail.memcpy(0, self.buf, 0, self.buf_len);
+        tail[self.buf_len] = 0x80;
+
+        let bit_len = self.msg_len * 8;
+        for (let var i = 0; i < 8; ++i) {
+            tail[tail_len - 1 - i] = (bit_len >> (i * 8)) & 0xFF;
+        }
+
+        for (let var offset = 0; offset < tail_len; offset = offset + 64) {
+            compress(h, self.w, tail, offset);
+        }
+
+        let out = ByteArray.with_size(32);
+        for (let var i = 0; i < 8; ++i) {
+            out[i * 4] = h[i] >> 24;
+            out[i * 4 + 1] = (h[i] >> 16) & 0xFF;
+            out[i * 4 + 2] = (h[i] >> 8) & 0xFF;
+            out[i * 4 + 3] = h[i] & 0xFF;
+        }
+
+        return out;
+    }
+}
+
 // Round constants
 let K = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
@@ -105,102 +203,4 @@ fun to_bytes(data)
 
     assert(data instanceof ByteArray);
     return data;
-}
-
-// Incremental SHA-256 hasher
-class SHA256
-{
-    init(self)
-    {
-        self.h = [
-            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-        ];
-
-        self.w = Array.with_size(64, 0);
-
-        // The start of an incomplete block, waiting for more data
-        self.buf = ByteArray.with_size(64);
-        self.buf_len = 0;
-
-        // Message length so far, in bytes
-        self.msg_len = 0;
-    }
-
-    // Appends data to the message, as a ByteArray or a String
-    update(self, data)
-    {
-        let bytes = to_bytes(data);
-        let n = bytes.len;
-        let var i = 0;
-
-        self.msg_len = self.msg_len + n;
-
-        // Complete a block started by an earlier update
-        if (self.buf_len > 0) {
-            let take = (64 - self.buf_len).min(n);
-            self.buf.memcpy(self.buf_len, bytes, 0, take);
-            self.buf_len = self.buf_len + take;
-            i = take;
-
-            if (self.buf_len < 64) {
-                return;
-            }
-
-            compress(self.h, self.w, self.buf, 0);
-            self.buf_len = 0;
-        }
-
-        // Whole blocks are read straight from the input
-        while (i + 64 <= n) {
-            compress(self.h, self.w, bytes, i);
-            i = i + 64;
-        }
-
-        // Keep the rest for later
-        self.buf.memcpy(0, bytes, i, n - i);
-        self.buf_len = n - i;
-    }
-
-    // Returns the digest of the message so far, as 32 bytes. The hasher is
-    // left unchanged, so more data can still be appended afterwards.
-    digest(self)
-    {
-        let h = self.h.slice(0, 8);
-
-        // Padding is a 1 bit, zeros, then the length in bits as a 64-bit
-        // big-endian number, which may spill into a second block
-        let tail_len = self.buf_len < 56 ? 64 : 128;
-        let tail = ByteArray.with_size(tail_len);
-        tail.zero_fill();
-        tail.memcpy(0, self.buf, 0, self.buf_len);
-        tail[self.buf_len] = 0x80;
-
-        let bit_len = self.msg_len * 8;
-        for (let var i = 0; i < 8; ++i) {
-            tail[tail_len - 1 - i] = (bit_len >> (i * 8)) & 0xFF;
-        }
-
-        for (let var offset = 0; offset < tail_len; offset = offset + 64) {
-            compress(h, self.w, tail, offset);
-        }
-
-        let out = ByteArray.with_size(32);
-        for (let var i = 0; i < 8; ++i) {
-            out[i * 4] = h[i] >> 24;
-            out[i * 4 + 1] = (h[i] >> 16) & 0xFF;
-            out[i * 4 + 2] = (h[i] >> 8) & 0xFF;
-            out[i * 4 + 3] = h[i] & 0xFF;
-        }
-
-        return out;
-    }
-}
-
-// Returns the SHA-256 digest of a ByteArray or String, as 32 bytes
-fun sha256(data)
-{
-    let hasher = SHA256();
-    hasher.update(data);
-    return hasher.digest();
 }

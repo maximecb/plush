@@ -19,73 +19,7 @@
 
 let SECS_PER_DAY = 86400;
 
-// Division rounding towards negative infinity, for dates before 1970
-fun floor_div(a, b)
-{
-    let q = a.idiv(b);
-    return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
-}
-
-// Remainder with the sign of the divisor
-fun floor_mod(a, b)
-{
-    return a - floor_div(a, b) * b;
-}
-
-fun is_leap_year(year)
-{
-    return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-}
-
-// Number of days in a month numbered from 1 to 12
-fun days_in_month(year, month)
-{
-    if (month == 2)
-        return is_leap_year(year) ? 29 : 28;
-    if (month == 4 || month == 6 || month == 9 || month == 11)
-        return 30;
-    return 31;
-}
-
-fun pad2(n)
-{
-    return n.to_s().lpad(2, "0");
-}
-
-// Parse a field of exactly `width` decimal digits, or return nil
-fun parse_digits(s, width)
-{
-    if (s.len != width)
-        return nil;
-
-    for (let var i = 0; i < width; ++i) {
-        let b = s.byte_at(i);
-        if (b < 48 || b > 57)
-            return nil;
-    }
-
-    return s.parse_int(10);
-}
-
-// Parse a HH:MM:SS or HH:MM string into an array of integers, or return nil
-fun parse_clock(s, num_fields)
-{
-    let parts = s.split(":");
-    if (parts.len != num_fields)
-        return nil;
-
-    let fields = [];
-    for (let var i = 0; i < num_fields; ++i) {
-        let n = parse_digits(parts[i], 2);
-        if (n == nil)
-            return nil;
-        fields.push(n);
-    }
-
-    return fields;
-}
-
-class DateTime
+export class DateTime
 {
     init(self, year, month, day, hour, minute, second, utc_offset_minutes)
     {
@@ -262,4 +196,70 @@ class DateTime
             return "evening";
         return "night";
     }
+}
+
+// Division rounding towards negative infinity, for dates before 1970
+fun floor_div(a, b)
+{
+    let q = a.idiv(b);
+    return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
+}
+
+// Remainder with the sign of the divisor
+fun floor_mod(a, b)
+{
+    return a - floor_div(a, b) * b;
+}
+
+fun is_leap_year(year)
+{
+    return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+}
+
+// Number of days in a month numbered from 1 to 12
+fun days_in_month(year, month)
+{
+    if (month == 2)
+        return is_leap_year(year) ? 29 : 28;
+    if (month == 4 || month == 6 || month == 9 || month == 11)
+        return 30;
+    return 31;
+}
+
+fun pad2(n)
+{
+    return n.to_s().lpad(2, "0");
+}
+
+// Parse a field of exactly `width` decimal digits, or return nil
+fun parse_digits(s, width)
+{
+    if (s.len != width)
+        return nil;
+
+    for (let var i = 0; i < width; ++i) {
+        let b = s.byte_at(i);
+        if (b < 48 || b > 57)
+            return nil;
+    }
+
+    return s.parse_int(10);
+}
+
+// Parse a HH:MM:SS or HH:MM string into an array of integers, or return nil
+fun parse_clock(s, num_fields)
+{
+    let parts = s.split(":");
+    if (parts.len != num_fields)
+        return nil;
+
+    let fields = [];
+    for (let var i = 0; i < num_fields; ++i) {
+        let n = parse_digits(parts[i], 2);
+        if (n == nil)
+            return nil;
+        fields.push(n);
+    }
+
+    return fields;
 }

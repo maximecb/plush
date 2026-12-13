@@ -373,20 +373,46 @@ $println(p instanceof Point3D);     // true
 $println("abc" instanceof String);  // true
 ```
 
-### Imports
+### Imports and Exports
 
-Plush supports an `import` directive with a syntax similar to Python's. This makes it possible to import code from other files.
-There are a few restrictions. You need to place all import directives at the beginning of the file.
-Lastly, you can import functions, classes and immutable globals declared with `let`, but you can't
-import mutable globals declared with `let var`.
+Plush supports an `import` directive with a syntax similar to Python's, making it possible to split code across multiple files (units).
+All import directives must be placed at the beginning of the file.
+
+Top-level declarations are private to their unit by default. To make a top-level function (`fun`), class (`class`), or immutable global (`let`) importable by other units, prefix it with `export`. Mutable globals declared with `let var` cannot be exported, and `export` is only allowed at the top level of a unit.
+
+Example module (`geometry.psh`):
+
+```plush
+// Private helper, not visible to importers
+fun sq(v) {
+    return v * v;
+}
+
+export let ORIGIN_X = 0;
+
+export class Vec2 {
+    init(self, x, y) {
+        self.x = x;
+        self.y = y;
+    }
+
+    length_sq(self) {
+        return sq(self.x) + sq(self.y);
+    }
+}
+
+export fun add(a, b) {
+    return Vec2(a.x + b.x, a.y + b.y);
+}
+```
 
 Example usage:
 
 ```plush
-from ./geometry import Vec2;
+from ./geometry import Vec2, add;
 from ./font import Font, render_text;
 
-let pos = Vec2(10, 20);
+let pos = add(Vec2(10, 20), Vec2(1, 2));
 render_text("Hello world");
 ```
 

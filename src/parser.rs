@@ -1,6 +1,7 @@
-use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use crate::lexer::*;
 use crate::ast::*;
+use crate::symbols::Decl;
 
 /// Parse an identifier that is not a reserved keyword
 fn parse_name(input: &mut Lexer) -> Result<String, ParseError>
@@ -1152,6 +1153,14 @@ fn parse_stmt(input: &mut Lexer, prog: &mut Program) -> Result<StmtBox, ParseErr
         return parse_block_stmt(input, prog);
     }
 
+    // Top-level exports are handled by parse_unit
+    if input.peek_keyword("export") {
+        return ParseError::with_pos(
+            "`export` is only allowed at the top level of a unit",
+            &pos
+        );
+    }
+
     // Variable declaration
     if input.match_keyword("let")? {
         let mutable = input.match_keyword("var")?;
@@ -1444,8 +1453,9 @@ pub fn parse_unit(input: &mut Lexer, prog: &mut Program) -> Result<FunId, ParseE
 
     let mut imports = Vec::default();
     let mut classes = HashMap::default();
-    let mut funs = HashMap::default();
-    let mut consts = HashMap::default();
+    let mut fun_names = HashSet::default();
+    let mut exports = HashMap::default();
+    let mut private = HashSet::default();
     let mut stmts = Vec::default();
 
     // Parse imports, which must be at the top of the unit
@@ -1567,47 +1577,85 @@ pub fn parse_unit(input: &mut Lexer, prog: &mut Program) -> Result<FunId, ParseE
             break;
         }
 
+        let export = input.match_keyword("export")?;
+        input.eat_ws()?;
+
+        if export && !input.peek_keyword("class") && !input.peek_keyword("let") && !input.peek_keyword("fun") {
+            return ParseError::with_pos(
+                "only `let`, `fun` and `class` declarations can be exported",
+                &pos
+            );
+        }
+
+        // Name and declaration of what this statement declares, if anything
+        let mut declared = None;
+
         if input.match_keyword("class")? {
             let (name, id) = parse_class(input, prog, &classes, pos)?;
-            classes.insert(name, id);
+            classes.insert(name.clone(), id);
+            declared = Some((name, Some(Decl::Class { id })));
             stmts.push(StmtBox::new(
                 Stmt::ClassDecl { class_id: id },
                 pos
             ));
-            continue;
-        }
+        } else {
+            let mut stmt = parse_stmt(input, prog)?;
 
-        let mut stmt = parse_stmt(input, prog)?;
-
-        // If this is a top-level declaration
-        if let Stmt::Let { init_expr, var_name, mutable, decl } = stmt.stmt.as_mut() {
-            // If this is a function declaration, add it to the
-            // list of functions declared in this unit
-            if let Expr::Fun { fun_id, .. } = init_expr.expr.as_ref() {
-                if funs.contains_key(var_name) {
+            // If this is a top-level declaration
+            if let Stmt::Let { init_expr, var_name, mutable, decl } = stmt.stmt.as_mut() {
+                if export && *mutable {
                     return ParseError::with_pos(
-                        &format!("duplicate function name \"{}\"", var_name),
-                        &stmt.pos
+                        "mutable globals declared with `let var` can't be exported",
+                        &pos
                     );
                 }
 
-                funs.insert(var_name.clone(), *fun_id);
+                // If this is a function declaration, add it to the
+                // list of functions declared in this unit
+                if let Expr::Fun { fun_id, .. } = init_expr.expr.as_ref() {
+                    if !fun_names.insert(var_name.clone()) {
+                        return ParseError::with_pos(
+                            &format!("duplicate function name \"{}\"", var_name),
+                            &stmt.pos
+                        );
+                    }
+
+                    let fun_decl = if *mutable { None } else { Some(Decl::Fun { id: *fun_id }) };
+                    declared = Some((var_name.clone(), fun_decl));
+                }
+                // If this is an immutable global (potentially exportable)
+                else if *mutable == false {
+                    // Assign a global index for the global variable
+                    // We do this now so this is accessible during symbol resolution
+                    let global_idx = prog.num_globals;
+                    prog.num_globals += 1;
+                    let global_decl = Decl::Global {
+                        idx: global_idx,
+                        mutable: false,
+                    };
+                    *decl = Some(global_decl);
+                    declared = Some((var_name.clone(), Some(global_decl)));
+                }
+                else {
+                    declared = Some((var_name.clone(), None));
+                }
             }
-            // If this is an immutable global (potentially exportable)
-            else if *mutable == false {
-                // Assign a global index for the global variable
-                // We do this now so this is accessible during symbol resolution
-                let global_idx = prog.num_globals;
-                prog.num_globals += 1;
-                consts.insert(var_name.clone(), global_idx);
-                *decl = Some(crate::symbols::Decl::Global {
-                    idx: global_idx,
-                    mutable: false,
-                });
-            }
+
+            stmts.push(stmt);
         }
 
-        stmts.push(stmt);
+        match declared {
+            Some((name, Some(decl))) if export => {
+                if exports.insert(name.clone(), decl).is_some() {
+                    return ParseError::with_pos(
+                        &format!("duplicate exported name \"{}\"", name),
+                        &pos
+                    );
+                }
+            }
+            Some((name, _)) => { private.insert(name); }
+            None => {}
+        }
     }
 
     let body = StmtBox::new(
@@ -1641,8 +1689,8 @@ pub fn parse_unit(input: &mut Lexer, prog: &mut Program) -> Result<FunId, ParseE
     let unit = Unit {
         imports,
         classes,
-        funs,
-        consts,
+        exports,
+        private,
         unit_fn: unit_fn_id,
     };
 
@@ -1794,6 +1842,7 @@ mod tests
     {
         let msg = |kw: &str| format!("`{}` is a reserved keyword and cannot be used as a name", kw);
         parse_fails_with("let true = 7;", &msg("true"));
+        parse_fails_with("let export = 7;", &msg("export"));
         parse_fails_with("let var var = 5;", &msg("var"));
         parse_fails_with("fun if() {}", &msg("if"));
         parse_fails_with("fun f(x, nil) {}", &msg("nil"));
@@ -2415,6 +2464,47 @@ mod tests
 
         // parse_program pops the main unit, leaving only the imported one
         assert!(prog.init_order.len() == 1);
+    }
+
+    #[test]
+    fn exports()
+    {
+        // Valid top-level exports
+        parse_ok("export let X = 1;");
+        parse_ok("export let f = || 1;");
+        parse_ok("export fun foo(a) { return a; }");
+        parse_ok("export class Foo { init(self) {} }");
+        parse_ok("export /* comment */ fun foo() {}");
+
+        // Identifiers starting with `export` remain valid
+        parse_ok("let exported = 1; fun export_val() { return exported; }");
+
+        // Mutable globals cannot be exported
+        let mut_msg = "mutable globals declared with `let var` can't be exported";
+        parse_fails_with("export let var x = 1;", mut_msg);
+        parse_fails_with("export let var f = || {};", mut_msg);
+
+        // Only declarations can be exported
+        let decl_msg = "only `let`, `fun` and `class` declarations can be exported";
+        parse_fails_with("export if (true) {}", decl_msg);
+        parse_fails_with("export foo();", decl_msg);
+        parse_fails_with("export return 1;", decl_msg);
+        parse_fails_with("export {}", decl_msg);
+        parse_fails_with("export;", decl_msg);
+        parse_fails_with("export", decl_msg);
+
+        // Exports are only allowed at the top level
+        let top_msg = "`export` is only allowed at the top level of a unit";
+        parse_fails_with("{ export let x = 1; }", top_msg);
+        parse_fails_with("fun f() { export let x = 1; }", top_msg);
+        parse_fails_with("if (true) export let x = 1;", top_msg);
+        parse_fails_with("while (false) { export fun g() {} }", top_msg);
+
+        // Duplicate exported names are rejected
+        parse_fails_with("export let x = 1; export let x = 2;", "duplicate exported name \"x\"");
+        parse_fails_with("export class Foo {} export let Foo = 1;", "duplicate exported name \"Foo\"");
+        parse_fails_with("export fun f() {} export let f = 1;", "duplicate exported name \"f\"");
+        parse_fails_with("export fun f() {} export fun f() {}", "duplicate function name \"f\"");
     }
 
     #[test]

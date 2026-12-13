@@ -21,6 +21,66 @@
 // table, takes the longest match it finds at each position, and gives each
 // block of the output Huffman codes of its own.
 
+// Decompresses a deflate stream with no header. Returns nil if the data
+// is malformed, or would decompress to more than max_size bytes when
+// max_size is not nil.
+export fun inflate(data, max_size)
+{
+    assert(data instanceof ByteArray);
+
+    return Inflater(data, 0, max_size).run();
+}
+
+// Decompresses a zlib stream, which is a deflate stream with a two-byte
+// header and a checksum after it. Returns nil if the data is malformed,
+// or would decompress to more than max_size bytes when max_size is not nil.
+export fun zlib_decompress(data, max_size)
+{
+    assert(data instanceof ByteArray);
+
+    if (data.len < 2) {
+        return nil;
+    }
+
+    // The method has to be deflate, the two bytes read as a big-endian
+    // number have to be a multiple of 31, and preset dictionaries are
+    // not supported
+    let cmf = data[0];
+    let flags = data[1];
+    if ((cmf & 15) != 8 || ((cmf << 8) | flags) % 31 != 0 || (flags & 32) != 0) {
+        return nil;
+    }
+
+    return Inflater(data, 2, max_size).run();
+}
+
+// Compresses data into a deflate stream with no header
+export fun deflate(data)
+{
+    assert(data instanceof ByteArray);
+
+    let out = ByteArray.with_size(0);
+    Deflater(data, out).run();
+    return out;
+}
+
+// Compresses data into a zlib stream, which is a deflate stream with a
+// two-byte header and a checksum after it
+export fun zlib_compress(data)
+{
+    assert(data instanceof ByteArray);
+
+    // Deflate with a 32 KiB window. The check bits make the two bytes, read
+    // as a big-endian number, a multiple of 31.
+    let out = ByteArray.with_size(0);
+    out.push_u8(0x78);
+    out.push_u8(0x5E);
+
+    Deflater(data, out).run();
+    push_u32_be(out, adler32(data));
+    return out;
+}
+
 // Longest run of bytes a single match can copy
 let MAX_MATCH = 258;
 
@@ -590,39 +650,6 @@ class Inflater
     }
 }
 
-// Decompresses a deflate stream with no header. Returns nil if the data
-// is malformed, or would decompress to more than max_size bytes when
-// max_size is not nil.
-fun inflate(data, max_size)
-{
-    assert(data instanceof ByteArray);
-
-    return Inflater(data, 0, max_size).run();
-}
-
-// Decompresses a zlib stream, which is a deflate stream with a two-byte
-// header and a checksum after it. Returns nil if the data is malformed,
-// or would decompress to more than max_size bytes when max_size is not nil.
-fun zlib_decompress(data, max_size)
-{
-    assert(data instanceof ByteArray);
-
-    if (data.len < 2) {
-        return nil;
-    }
-
-    // The method has to be deflate, the two bytes read as a big-endian
-    // number have to be a multiple of 31, and preset dictionaries are
-    // not supported
-    let cmf = data[0];
-    let flags = data[1];
-    if ((cmf & 15) != 8 || ((cmf << 8) | flags) % 31 != 0 || (flags & 32) != 0) {
-        return nil;
-    }
-
-    return Inflater(data, 2, max_size).run();
-}
-
 // --- Compression ---
 
 // Matches are found by hashing 4 bytes, so they are at least that long,
@@ -1160,31 +1187,4 @@ fun adler32(data)
     }
 
     return (b << 16) | a;
-}
-
-// Compresses data into a deflate stream with no header
-fun deflate(data)
-{
-    assert(data instanceof ByteArray);
-
-    let out = ByteArray.with_size(0);
-    Deflater(data, out).run();
-    return out;
-}
-
-// Compresses data into a zlib stream, which is a deflate stream with a
-// two-byte header and a checksum after it
-fun zlib_compress(data)
-{
-    assert(data instanceof ByteArray);
-
-    // Deflate with a 32 KiB window. The check bits make the two bytes, read
-    // as a big-endian number, a multiple of 31.
-    let out = ByteArray.with_size(0);
-    out.push_u8(0x78);
-    out.push_u8(0x5E);
-
-    Deflater(data, out).run();
-    push_u32_be(out, adler32(data));
-    return out;
 }

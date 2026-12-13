@@ -18,7 +18,7 @@ let args = ArgParser("Walk around a texture-mapped level, Quake style")
     .parse_args();
 
 // Where the menu looks for maps
-let MAPS_DIR = "examples/tremor/maps/";
+export let MAPS_DIR = "examples/tremor/maps/";
 
 // The width of a 16:9 frame, to the nearest even number, which makes 480p 854
 // wide
@@ -26,16 +26,16 @@ fun wide_width(h) {
     return (h * 16 + 9).idiv(18) * 2;
 }
 
-let FRAME_WIDTH = args.width != nil ? args.width : wide_width(args.height);
-let FRAME_HEIGHT = args.height;
+export let FRAME_WIDTH = args.width != nil ? args.width : wide_width(args.height);
+export let FRAME_HEIGHT = args.height;
 
 // Nil when the player is to choose a map from the menu. The benchmark has no
 // menu, so it runs the first level unless given another.
-let MAP_PATH = args.map != nil ? args.map : (args.bench ? MAPS_DIR + "level1.map" : nil);
-let NUM_RENDER_ACTORS = args.actors;
-let BENCH = args.bench;
-let BENCH_FRAMES = args.frames;
-let SHOT_DIR = args.shots;
+export let MAP_PATH = args.map != nil ? args.map : (args.bench ? MAPS_DIR + "level1.map" : nil);
+export let NUM_RENDER_ACTORS = args.actors;
+export let BENCH = args.bench;
+export let BENCH_FRAMES = args.frames;
+export let SHOT_DIR = args.shots;
 
 if (FRAME_WIDTH < 1 || FRAME_HEIGHT < 1) {
     $println("width and height must be positive integers");

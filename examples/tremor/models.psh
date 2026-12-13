@@ -780,7 +780,7 @@ class Clip
 
 // How view space turns into pixels: the distance to the screen in pixels,
 // and the pixel where the axis of the eye meets it
-class Projection
+export class Projection
 {
     init(self, focal, center_x, center_y)
     {
@@ -793,7 +793,7 @@ class Projection
 // The light a model is lit by, in view space: the unit vector it comes
 // from, the level a vertex facing away from it is left with, and what it
 // adds to one facing it squarely. A level of one leaves the texture as it is.
-class Light
+export class Light
 {
     init(self, x, y, z, ambient, diffuse)
     {
@@ -1412,12 +1412,12 @@ class Model
 
 // Every model loaded, by number. Render actors get their own copy of this when
 // they are spawned, so every model has to be loaded before that.
-let models = [];
+export let models = [];
 let models_by_name = {};
 
 // Loads examples/tremor/models/<name>.glb the first time it is asked for, and
 // hands back the same Model every time after that
-fun get_model(name) {
+export fun get_model(name) {
     if (models_by_name.has(name)) return models_by_name[name];
 
     $println("loading model " + MODEL_DIR + name + ".glb");
@@ -1428,7 +1428,7 @@ fun get_model(name) {
 }
 
 // Add a model made in code to the registry under a name
-fun add_model(name, model) {
+export fun add_model(name, model) {
     model.id = models.len;
     models.push(model);
     models_by_name[name] = model;
@@ -1494,7 +1494,7 @@ fun seeded_rand(state, lo, hi) {
 // A lump about 1 across, of a shape no two seeds give alike: a sphere of a few
 // rings and segments, its points pushed in and out at random and stretched
 // unevenly along each axis, shaded flat so that every facet shows
-fun blob_model(seed, img) {
+export fun blob_model(seed, img) {
     let mesh = MeshData();
     mesh.textures.push(img);
     let state = [seed];
@@ -1560,7 +1560,7 @@ fun blob_model(seed, img) {
 // A box `width` along x, `height` up from y = 0 and `depth` along z, centered
 // on x and z. Its two large faces, at either end of z, show `face_img` once
 // across each. The four edges tile `edge_img` at texels_per_meter.
-fun box_model(width, height, depth, face_img, edge_img, texels_per_meter) {
+export fun box_model(width, height, depth, face_img, edge_img, texels_per_meter) {
     let mesh = MeshData();
     mesh.textures.push(face_img);
     mesh.textures.push(edge_img);
@@ -1598,7 +1598,7 @@ fun box_model(width, height, depth, face_img, edge_img, texels_per_meter) {
 // A box like box_model()'s, with `top_img` on its top and bottom and
 // `side_img` on its four sides, every face tiled at texels_per_meter from its
 // corner, as brushes are
-fun slab_model(width, height, depth, top_img, side_img, texels_per_meter) {
+export fun slab_model(width, height, depth, top_img, side_img, texels_per_meter) {
     let mesh = MeshData();
     mesh.textures.push(top_img);
     mesh.textures.push(side_img);

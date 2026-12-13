@@ -121,6 +121,10 @@
                     "match": "\\b(return|break|continue|assert)\\b"
                 },
                 {
+                    "name": "keyword.control.export.plush",
+                    "match": "\\b(export)\\b"
+                },
+                {
                     "name": "constant.language.boolean.plush",
                     "match": "\\b(true|false)\\b"
                 },

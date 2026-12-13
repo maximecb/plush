@@ -14,20 +14,20 @@ let SUB = 2;
 
 // The texture, and the most of it a screen shows, 4:3. A wider screen shows
 // fewer rows of it, so that its texels stay square.
-let SCREEN_W = 256 * SUB;
+export let SCREEN_W = 256 * SUB;
 let SCREEN_H = 256 * SUB;
 let SCREEN_SHOWN = 192 * SUB;
 
 // Character cells, in texels, and the grid of them, with a margin around it
 let CELL_W = 7 * SUB;
 let CELL_H = 12 * SUB;
-let SCREEN_COLS = 35;
+export let SCREEN_COLS = 35;
 let SCREEN_ROWS = 15;
 let MARGIN_X = (SCREEN_W - SCREEN_COLS * CELL_W).idiv(2);
 
 // How many texels of the texture a screen width by height shows, and how many
 // rows of text fit in them
-fun screen_shown(width, height) {
+export fun screen_shown(width, height) {
     return (SCREEN_W.to_f() * height / width + 0.5).floor().min(SCREEN_SHOWN).max(CELL_H * 2);
 }
 fun screen_rows(shown) {
@@ -42,16 +42,16 @@ let GLASS_LIT_DIM = 12;
 let SCANLINE_DIM = 197;
 let BG_SCANLINE_DIM = 228;
 
-let OP_CLEAR = 0;
-let OP_CHAR = 1;
-let OP_CURSOR = 2;
-let OP_SCROLL = 3;
+export let OP_CLEAR = 0;
+export let OP_CHAR = 1;
+export let OP_CURSOR = 2;
+export let OP_SCROLL = 3;
 
 // A screen's texture, which faces sample like any other, showing the top
 // `shown` texels of it, in which there are `rows` rows of text. Its glass is
 // the colour bg, or lit faintly by the text if bg is nil. Without scanlines,
 // every line is as bright.
-class ScreenTexture {
+export class ScreenTexture {
     init(self, name, color, shown, bg, scanlines) {
         self.name = name;
         self.width = SCREEN_W;
@@ -246,7 +246,7 @@ fun screen_scroll(t) {
     fill_rows(t, 0, t.margin_y + (t.rows - 1) * CELL_H, SCREEN_W, CELL_H, t.bg, t.bg_dim);
 }
 
-fun apply_screen_ops(screens, ops) {
+export fun apply_screen_ops(screens, ops) {
     for (let var i = 0; i < ops.len; ++i) {
         let op = ops[i];
         let t = screens[op[0]];

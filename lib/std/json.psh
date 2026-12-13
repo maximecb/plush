@@ -67,6 +67,57 @@
 // keys, and objects without a to_json() method. A float is always written with a fraction or an
 // exponent, e.g. 1.0 as "1.0", so that it reads back as a float.
 
+// Returned in place of a value by anything in this module that can fail.
+// The msg field says what went wrong, and where, e.g.
+// "line 2, col 7: expected ':' after the key"
+export class Error
+{
+    init(self, msg)
+    {
+        self.msg = msg;
+    }
+
+    to_s(self)
+    {
+        return self.msg;
+    }
+}
+
+// Parses JSON text into a value, or an Error if the text is malformed
+export fun parse_json(text)
+{
+    let parser = JSONParser(text);
+    return parser.parse();
+}
+
+// Parses a JSON file. Returns an Error if the file can't be read, does not
+// hold valid UTF-8, or is not valid JSON.
+export fun parse_json_file(file_path)
+{
+    let text = $fs_read_file_utf8(file_path);
+
+    if (text == nil)
+        return Error('could not read "' + file_path + '" as UTF-8 text');
+
+    return parse_json(text);
+}
+
+// Formats a value as compact JSON text
+export fun format_json(val)
+{
+    let out = ByteArray.with_size(0);
+    push_json(out, val);
+    return String.from_utf8(out, 0, out.len);
+}
+
+// Writes a value to a file as JSON text. Returns true on success
+export fun write_json_file(file_path, val)
+{
+    let out = ByteArray.with_size(0);
+    push_json(out, val);
+    return $fs_write_file(file_path, out);
+}
+
 let TAB = 9;         // \t
 let LF = 10;         // \n
 let CR = 13;         // \r
@@ -95,22 +146,6 @@ let ESCAPE_OUT = '"\\/\x08\x0C\n\r\t';
 
 // How deeply objects and arrays may nest
 let MAX_DEPTH = 200;
-
-// Returned in place of a value by anything in this module that can fail.
-// The msg field says what went wrong, and where, e.g.
-// "line 2, col 7: expected ':' after the key"
-class Error
-{
-    init(self, msg)
-    {
-        self.msg = msg;
-    }
-
-    to_s(self)
-    {
-        return self.msg;
-    }
-}
 
 // The value of a hexadecimal digit byte, or -1 if it isn't one
 fun hex_digit(b)
@@ -594,25 +629,6 @@ class JSONParser
     }
 }
 
-// Parses JSON text into a value, or an Error if the text is malformed
-fun parse_json(text)
-{
-    let parser = JSONParser(text);
-    return parser.parse();
-}
-
-// Parses a JSON file. Returns an Error if the file can't be read, does not
-// hold valid UTF-8, or is not valid JSON.
-fun parse_json_file(file_path)
-{
-    let text = $fs_read_file_utf8(file_path);
-
-    if (text == nil)
-        return Error('could not read "' + file_path + '" as UTF-8 text');
-
-    return parse_json(text);
-}
-
 // Sorts an array of strings in place, with a bottom-up merge sort
 fun sort_strings(arr)
 {
@@ -755,20 +771,4 @@ fun push_json(out, val)
         // value that can be formatted in its place
         push_json(out, val.to_json());
     }
-}
-
-// Formats a value as compact JSON text
-fun format_json(val)
-{
-    let out = ByteArray.with_size(0);
-    push_json(out, val);
-    return String.from_utf8(out, 0, out.len);
-}
-
-// Writes a value to a file as JSON text. Returns true on success
-fun write_json_file(file_path, val)
-{
-    let out = ByteArray.with_size(0);
-    push_json(out, val);
-    return $fs_write_file(file_path, out);
 }

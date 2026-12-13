@@ -12,6 +12,42 @@
 let BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 let BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
+// Encodes bytes as padded standard Base64
+export fun base64_encode(bytes)
+{
+    return encode_base64(bytes, BASE64_ALPHABET, true);
+}
+
+// Decodes padded standard Base64, or returns nil for malformed text
+export fun base64_decode(text)
+{
+    return decode_base64(text, false, true);
+}
+
+// Encodes bytes as padded Base64url
+export fun base64url_encode(bytes)
+{
+    return encode_base64(bytes, BASE64URL_ALPHABET, true);
+}
+
+// Decodes padded Base64url, or returns nil for malformed text
+export fun base64url_decode(text)
+{
+    return decode_base64(text, true, true);
+}
+
+// Encodes bytes as unpadded Base64url
+export fun base64url_encode_unpadded(bytes)
+{
+    return encode_base64(bytes, BASE64URL_ALPHABET, false);
+}
+
+// Decodes unpadded Base64url, or returns nil for malformed text
+export fun base64url_decode_unpadded(text)
+{
+    return decode_base64(text, true, false);
+}
+
 // Encodes a ByteArray with the selected alphabet and padding convention
 fun encode_base64(bytes, alphabet, padded)
 {
@@ -120,40 +156,4 @@ fun decode_base64(text, url_safe, padded)
         return nil;
 
     return out;
-}
-
-// Encodes bytes as padded standard Base64
-fun base64_encode(bytes)
-{
-    return encode_base64(bytes, BASE64_ALPHABET, true);
-}
-
-// Decodes padded standard Base64, or returns nil for malformed text
-fun base64_decode(text)
-{
-    return decode_base64(text, false, true);
-}
-
-// Encodes bytes as padded Base64url
-fun base64url_encode(bytes)
-{
-    return encode_base64(bytes, BASE64URL_ALPHABET, true);
-}
-
-// Decodes padded Base64url, or returns nil for malformed text
-fun base64url_decode(text)
-{
-    return decode_base64(text, true, true);
-}
-
-// Encodes bytes as unpadded Base64url
-fun base64url_encode_unpadded(bytes)
-{
-    return encode_base64(bytes, BASE64URL_ALPHABET, false);
-}
-
-// Decodes unpadded Base64url, or returns nil for malformed text
-fun base64url_decode_unpadded(text)
-{
-    return decode_base64(text, true, false);
 }
