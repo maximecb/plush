@@ -1,0 +1,64 @@
+// Play an MP3 file, decoding it as it plays.
+// Run: plush examples/play_mp3.psh <path/to/file.mp3> [--start <seconds>]
+
+from args import ArgParser, REQUIRED;
+from mp3 import MP3Decoder;
+
+// Decode an MP3 file from the requested start time and stream PCM samples
+// to the audio output device as it requests them
+fun main()
+{
+    let args = ArgParser("Play an MP3 file")
+        .opt_float("start", 0.0, "Start time in seconds")
+        .pos_str("path", REQUIRED, "MP3 file to play")
+        .parse_args();
+
+    let dec = MP3Decoder.load_file(args.path);
+    if (dec == nil) {
+        $println("Error: could not read MP3 file, or format not supported");
+        return;
+    }
+
+    let src_rate = dec.sample_rate;
+    let rate_info = (src_rate != 44100 && src_rate != 8000)
+        ? src_rate.to_s() + " Hz -> 44100 Hz"
+        : src_rate.to_s() + " Hz";
+
+    $println(
+        args.path + ": " + rate_info + ", " +
+        (dec.num_channels == 1 ? "mono" : "stereo") + ", " +
+        dec.duration().format_decimals(1) + " s"
+    );
+
+    // Resample to 44100 Hz when the file's rate isn't supported by audio output
+    if (src_rate != 44100 && src_rate != 8000) {
+        dec.set_out_format(44100, dec.num_channels);
+    }
+
+    dec.seek((args.start * dec.sample_rate).floor());
+
+    let dev = $audio_open_output(dec.sample_rate, dec.num_channels);
+    if (dev == nil) {
+        $println("Error: could not open audio device");
+        return;
+    }
+
+    loop {
+        let msg = $actor_recv();
+        if (!(msg instanceof AudioNeeded)) {
+            continue;
+        }
+
+        // AudioNeeded.num_samples counts individual channel samples;
+        // any trailing space past EOF stays zeroed (silence)
+        let samples = ByteArray.with_size(msg.num_samples * 4);
+        let count = dec.read(samples, 0, msg.num_samples.idiv(dec.num_channels));
+        $audio_write_samples(dev, samples);
+
+        if (count == 0) {
+            break;
+        }
+    }
+}
+
+main();

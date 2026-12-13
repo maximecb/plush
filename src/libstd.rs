@@ -28,6 +28,7 @@ pub fn get_source(unit_key: &str) -> Option<&'static str>
         "image" => include_str!("../lib/std/image.psh"),
         "jpeg" => include_str!("../lib/std/jpeg.psh"),
         "json" => include_str!("../lib/std/json.psh"),
+        "mp3" => include_str!("../lib/std/mp3.psh"),
         "noise" => include_str!("../lib/std/noise.psh"),
         "pixelfont" => include_str!("../lib/std/pixelfont.psh"),
         "png" => include_str!("../lib/std/png.psh"),
