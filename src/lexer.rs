@@ -186,10 +186,11 @@ pub fn is_reserved(ident: &str) -> bool
         "class" | "extends" |
         "if" | "else" | "loop" | "while" | "for" |
         "return" | "break" | "continue" | "assert" |
+        "try" | "catch" | "throw" |
         "instanceof" | "import" | "export" |
 
         // Reserved for future use
-        "try" | "catch" | "finally" | "throw" |
+        "finally" |
         "yield" | "do" | "in" | "match"
     )
 }

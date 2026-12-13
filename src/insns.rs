@@ -563,6 +563,9 @@ def_opcodes! {
     // Return a sign-extended immediate as the raw bits of a value,
     // covering the same range load_imm40 does
     ret_imm40 { imm: i40 },
+
+    // Throw the value found in a register as an exception
+    throw { src: reg },
 }
 
 // Sketch of the side tables the instructions above index into. These will
@@ -645,12 +648,12 @@ mod tests
     {
         // Update this when adding opcodes, it is here to make the size of
         // the instruction set visible as it grows
-        assert_eq!(NUM_OPCODES, 77);
+        assert_eq!(NUM_OPCODES, 78);
 
         // Opcodes are dense from zero, so this is the highest opcode value.
         // It has to stay below 255 to leave room for a future extension.
         assert!(NUM_OPCODES - 1 < 255);
-        assert_eq!(Opcode::ret_imm40 as usize, NUM_OPCODES - 1);
+        assert_eq!(Opcode::throw as usize, NUM_OPCODES - 1);
     }
 
     #[test]

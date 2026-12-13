@@ -180,6 +180,29 @@ for (let var i = 0; i < 10; ++i) {
 }
 ```
 
+### Exceptions
+
+Any value can be thrown as an exception with `throw`, and caught by an enclosing `try` / `catch` block:
+
+```plush
+fun parse_port(s) {
+    let port = s.parse_int(10);
+    if (port == nil || port < 1 || port > 65535) {
+        throw "invalid port: " + s;
+    }
+    return port;
+}
+
+try {
+    let port = parse_port("99999");
+    $println(port);
+} catch (err) {
+    $println("Error: " + err);
+}
+```
+
+The catch variable (`err` above) is immutable and scoped to the `catch` block, and can be omitted (`catch { ... }`) if the thrown value is not needed. An uncaught `throw` prints the thrown value and a full stack trace, then exits.
+
 ### Functions
 
 Functions are defined using the `fun` keyword. They can take arguments and return values.

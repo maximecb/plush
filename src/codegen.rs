@@ -41,6 +41,18 @@ impl<'a> CodeGen<'a>
     }
 }
 
+/// Exception handler range covering `[start_pc, end_pc)` inside one function
+#[derive(Copy, Clone, Debug)]
+pub struct CatchHandler
+{
+    pub start_pc: usize,
+    pub end_pc: usize,
+    pub handler_pc: usize,
+
+    /// Register receiving the thrown value, if the `catch` clause binds one
+    pub catch_reg: Option<u16>,
+}
+
 /// Compiled function object
 #[derive(Copy, Clone)]
 pub struct CompiledFun
@@ -56,6 +68,11 @@ pub struct CompiledFun
     /// Registers the frame occupies. Arguments come first, then locals,
     /// then the temporaries an expression needs while it is evaluated
     pub frame_size: usize,
+
+    /// Slice of `Actor::catch_handlers` belonging to this function, ordered
+    /// inner-first so a linear scan finds the innermost enclosing handler
+    pub catch_start: usize,
+    pub catch_len: usize,
 }
 
 /// Assigns registers within one function's frame.
@@ -244,7 +261,7 @@ impl Function
             if stmts.len() > 0 {
                 let last_stmt = &stmts[stmts.len() - 1];
 
-                if let Stmt::Return(_) = last_stmt.stmt.as_ref() {
+                if matches!(last_stmt.stmt.as_ref(), Stmt::Return(_) | Stmt::Throw(_)) {
                     return false;
                 }
             }
@@ -263,8 +280,9 @@ impl Function
         // nothing codegen tracks can outlive it or be reached from the VM
         let cg = &mut CodeGen::new(actor, prog);
 
-        // Entry address of the compiled function
+        // Entry address and catch table slice for the compiled function
         let entry_pc = cg.actor.insns.len();
+        let catch_start = cg.actor.catch_handlers.len();
 
         cg.cur_pos = self.pos;
 
@@ -284,11 +302,15 @@ impl Function
             }
         }
 
+        let catch_len = cg.actor.catch_handlers.len() - catch_start;
+
         Ok(CompiledFun {
             entry_pc,
             end_pc: cg.actor.insns.len(),
             num_params: self.params.len(),
             frame_size: regs.max as usize,
+            catch_start,
+            catch_len,
         })
     }
 }
@@ -363,6 +385,51 @@ impl StmtBox
                         regs.free_to(top);
                     }
                 }
+            }
+
+            Stmt::Throw(expr) => {
+                let top = regs.top();
+                let src = expr.gen_code(fun, regs, cg, None)?;
+                cg.push_insn(Insn::throw(src));
+                regs.free_to(top);
+            }
+
+            Stmt::Try { try_stmt, catch_decl, catch_stmt, .. } => {
+                let start_pc = cg.actor.insns.len();
+                try_stmt.gen_code(fun, regs, break_idxs, cont_idxs, cg)?;
+                let end_pc = cg.actor.insns.len();
+
+                // Skip the catch block when the try block finishes normally
+                let jmp_after = emit(cg, Insn::jmp(0));
+
+                let handler_pc = cg.actor.insns.len();
+
+                // Write the thrown value into the catch variable using the
+                // standard variable-write path: direct register for locals,
+                // or a temp register stored into a global at unit level
+                let catch_reg = if let Some(decl) = catch_decl {
+                    let top = regs.top();
+                    let reg = write_target(decl, fun, regs);
+                    gen_var_write(decl, fun, regs, cg, reg);
+                    regs.free_to(top);
+                    Some(reg)
+                } else {
+                    None
+                };
+
+                catch_stmt.gen_code(fun, regs, break_idxs, cont_idxs, cg)?;
+
+                let after_pc = cg.actor.insns.len();
+                patch_jump(cg, jmp_after, after_pc);
+
+                // Push after compiling nested try blocks so inner handlers
+                // precede outer ones in the table
+                cg.actor.catch_handlers.push(CatchHandler {
+                    start_pc,
+                    end_pc,
+                    handler_pc,
+                    catch_reg,
+                });
             }
 
             Stmt::Block(stmts) => {

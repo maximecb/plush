@@ -1,0 +1,360 @@
+// Tests for try/catch exception handling and throw
+
+// Normal completion skips the catch block
+let var hit = false;
+try {
+    hit = true;
+} catch (e) {
+    assert(false);
+}
+assert(hit);
+
+// Empty try block never enters catch
+try {
+} catch (e) {
+    assert(false);
+}
+
+// Catch without a variable binding
+let var caught_no_var = false;
+try {
+    throw "ignored";
+    assert(false);
+} catch {
+    caught_no_var = true;
+}
+assert(caught_no_var);
+
+// Throwing every kind of Plush value
+class CustomError
+{
+    init(self, code, msg)
+    {
+        self.code = code;
+        self.msg = msg;
+    }
+}
+
+fun round_trip_throw(val)
+{
+    try {
+        throw val;
+        assert(false);
+    } catch (e) {
+        return e;
+    }
+}
+
+assert(round_trip_throw(nil) == nil);
+assert(round_trip_throw(true) == true);
+assert(round_trip_throw(false) == false);
+assert(round_trip_throw(12345) == 12345);
+assert(round_trip_throw(1 << 62) == (1 << 62));
+assert(round_trip_throw(3.5) == 3.5);
+assert(round_trip_throw("boom") == "boom");
+
+let arr = [1, 2, 3];
+assert(round_trip_throw(arr) == arr);
+
+let dict = { a: 10, b: 20 };
+assert(round_trip_throw(dict) == dict);
+
+let ba = #[\x DE AD BE EF];
+assert(round_trip_throw(ba) == ba);
+
+let err_obj = CustomError(404, "not found");
+let caught_obj = round_trip_throw(err_obj);
+assert(caught_obj instanceof CustomError);
+assert(caught_obj.code == 404);
+assert(caught_obj.msg == "not found");
+
+let fn_val = |x| x + 1;
+assert(round_trip_throw(fn_val)(41) == 42);
+
+// Unwinding across multiple direct, dynamic, method, and constructor calls
+fun depth3(x)
+{
+    throw x * 10;
+}
+
+fun depth2(x)
+{
+    let local = x + 1;
+    return depth3(local) + 100;
+}
+
+fun depth1(x)
+{
+    return depth2(x + 2);
+}
+
+let var unwound = 0;
+let keep_before = "still alive";
+try {
+    depth1(5);
+    assert(false);
+} catch (e) {
+    unwound = e;
+}
+assert(unwound == 80);
+assert(keep_before == "still alive");
+
+// Unwinding through a closure call, a method call, and a constructor
+class FailingCtor
+{
+    init(self, msg)
+    {
+        self.msg = msg;
+        throw self;
+    }
+}
+
+class Worker
+{
+    init(self, tag)
+    {
+        self.tag = tag;
+    }
+
+    run(self, f)
+    {
+        return f(self.tag);
+    }
+}
+
+let worker = Worker("w1");
+let var method_err = nil;
+try {
+    worker.run(|tag| {
+        return FailingCtor(tag + ":bad");
+    });
+    assert(false);
+} catch (e) {
+    method_err = e;
+}
+assert(method_err instanceof FailingCtor);
+assert(method_err.msg == "w1:bad");
+
+// Unwinding across deep recursion
+fun recurse(n)
+{
+    if (n == 0) {
+        throw "bottom";
+    }
+    return 1 + recurse(n - 1);
+}
+
+try {
+    recurse(50);
+    assert(false);
+} catch (e) {
+    assert(e == "bottom");
+}
+
+// Unwinding from inside a multi-argument expression preserves caller locals
+fun add3(a, b, c)
+{
+    return a + b + c;
+}
+
+fun maybe_throw(flag)
+{
+    if (flag) {
+        throw "mid-expr";
+    }
+    return 7;
+}
+
+fun test_mid_expr()
+{
+    let x = 11;
+    let y = 22;
+    let var res = "";
+    try {
+        add3(maybe_throw(false), maybe_throw(true), maybe_throw(false));
+        assert(false);
+    } catch (e) {
+        res = e;
+    }
+    assert(x == 11);
+    assert(y == 22);
+    assert(res == "mid-expr");
+}
+test_mid_expr();
+
+// Nested try/catch: inner catches first, rethrow goes to outer
+fun test_nested()
+{
+    let trace = [];
+
+    try {
+        trace.push("outer-try");
+        try {
+            trace.push("inner-try");
+            throw "inner-err";
+        } catch (e) {
+            trace.push("inner-catch:" + e);
+            throw "rethrow:" + e;
+        }
+        trace.push("unreachable");
+    } catch (e) {
+        trace.push("outer-catch:" + e);
+    }
+
+    assert(trace.len == 4);
+    assert(trace[0] == "outer-try");
+    assert(trace[1] == "inner-try");
+    assert(trace[2] == "inner-catch:inner-err");
+    assert(trace[3] == "outer-catch:rethrow:inner-err");
+}
+test_nested();
+
+// Sequential try/catch blocks in the same function
+fun test_sequential()
+{
+    let var sum = 0;
+
+    try {
+        throw 10;
+    } catch (e) {
+        sum += e;
+    }
+
+    try {
+        sum += 5;
+    } catch (e) {
+        sum += 1000;
+    }
+
+    try {
+        throw 20;
+    } catch (e) {
+        sum += e;
+    }
+
+    assert(sum == 35);
+}
+test_sequential();
+
+// Try/catch inside a catch block, and throwing out of a catch block
+fun test_catch_nested()
+{
+    let var outer_val = nil;
+
+    try {
+        try {
+            throw 1;
+        } catch (e1) {
+            assert(e1 == 1);
+            try {
+                throw e1 + 1;
+            } catch (e2) {
+                assert(e2 == 2);
+                throw e2 + 1;
+            }
+        }
+    } catch (e3) {
+        outer_val = e3;
+    }
+
+    assert(outer_val == 3);
+}
+test_catch_nested();
+
+// Return, break, and continue inside try and catch
+fun test_return_in_try(flag)
+{
+    try {
+        if (flag) {
+            throw 99;
+        }
+        return 10;
+    } catch (e) {
+        return e + 1;
+    }
+}
+assert(test_return_in_try(false) == 10);
+assert(test_return_in_try(true) == 100);
+
+let var loop_sum = 0;
+for (let var i = 0; i < 6; ++i) {
+    try {
+        if (i == 2) {
+            continue;
+        }
+        if (i == 4) {
+            throw 100;
+        }
+        if (i == 5) {
+            break;
+        }
+        loop_sum += i;
+    } catch (e) {
+        loop_sum += e;
+        continue;
+    }
+}
+// i=0 (+0), i=1 (+1), i=2 (continue), i=3 (+3), i=4 (+100), i=5 (break)
+assert(loop_sum == 104);
+
+let var break_in_catch = 0;
+for (let var i = 0; i < 10; ++i) {
+    try {
+        if (i == 3) {
+            throw i;
+        }
+    } catch (e) {
+        break_in_catch = e;
+        break;
+    }
+}
+assert(break_in_catch == 3);
+
+// Closure capturing the catch variable outlives the catch block
+fun capture_catch_var()
+{
+    let var getter = nil;
+    try {
+        throw "captured-value";
+    } catch (e) {
+        getter = || e;
+    }
+    return getter;
+}
+assert(capture_catch_var()() == "captured-value");
+
+// GC safety across throw and unwind
+fun gc_thrower(n)
+{
+    let payload = [n, "str-" + n.to_s(), { k: n * 2 }];
+    $gc_collect();
+    throw payload;
+}
+
+for (let var i = 0; i < 40; ++i) {
+    let before = [i, i + 1];
+    try {
+        gc_thrower(i);
+        assert(false);
+    } catch (e) {
+        $gc_collect();
+        assert(e[0] == i);
+        assert(e[1] == "str-" + i.to_s());
+        assert(e[2].k == i * 2);
+        assert(before[0] == i);
+        assert(before[1] == i + 1);
+    }
+}
+
+// Exceptions inside a spawned actor
+let child = $actor_spawn(|| {
+    try {
+        recurse(10);
+    } catch (e) {
+        return e == "bottom" ? 42 : 0;
+    }
+});
+assert($actor_join(child) == 42);
+
+// Bytecode disassembly exercises catch table output
+assert(test_sequential.dump_bytecode() == nil);

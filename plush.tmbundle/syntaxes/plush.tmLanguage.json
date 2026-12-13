@@ -118,7 +118,7 @@
                 },
                 {
                     "name": "keyword.control.flow.plush",
-                    "match": "\\b(return|break|continue|assert)\\b"
+                    "match": "\\b(return|break|continue|assert|try|catch|throw)\\b"
                 },
                 {
                     "name": "keyword.control.export.plush",

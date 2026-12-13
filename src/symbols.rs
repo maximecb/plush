@@ -527,6 +527,22 @@ impl StmtBox
                 expr.resolve_syms(prog, fun, env)?;
             }
 
+            Stmt::Throw(expr) => {
+                expr.resolve_syms(prog, fun, env)?;
+            }
+
+            Stmt::Try { try_stmt, catch_var, catch_decl, catch_stmt } => {
+                try_stmt.resolve_syms(prog, fun, env)?;
+
+                // Bind the immutable catch variable in a scope around the catch block
+                env.push_scope();
+                if let Some(var_name) = catch_var {
+                    *catch_decl = Some(env.define_local(var_name, false, fun));
+                }
+                catch_stmt.resolve_syms(prog, fun, env)?;
+                env.pop_scope();
+            }
+
             Stmt::Expr(expr) => {
                 expr.resolve_syms(prog, fun, env)?;
             }
@@ -1104,5 +1120,29 @@ mod tests
             "from ./tests/import_dag3 import no_such_sym;",
             "symbol `no_such_sym` not defined by imported unit"
         );
+    }
+
+    #[test]
+    fn try_catch_throw()
+    {
+        // Catch binding is visible inside the catch block and capturable
+        succeeds("try { throw 1; } catch (e) { let x = e; }");
+        succeeds("try { throw 1; } catch (e) { let f = || e; }");
+        succeeds("try { throw 1; } catch { let x = 2; }");
+
+        // Catch binding is immutable
+        fails("try { throw 1; } catch (e) { e = 2; }");
+
+        // Catch binding does not leak into try or past catch
+        fails("try { let x = e; } catch (e) {}");
+        fails("try {} catch (e) {} let x = e;");
+
+        // Throw resolves its operand expression
+        fails("throw unknown_var;");
+
+        // Loop control flow inside try and catch
+        succeeds("loop { try { break; } catch (e) { continue; } }");
+        fails("try { break; } catch (e) {}");
+        fails("try {} catch (e) { continue; }");
     }
 }

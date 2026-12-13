@@ -1148,6 +1148,56 @@ fn parse_stmt(input: &mut Lexer, prog: &mut Program) -> Result<StmtBox, ParseErr
         );
     }
 
+    // Throw statement
+    if input.match_keyword("throw")? {
+        let expr = parse_expr(input, prog)?;
+        input.expect_token(";")?;
+
+        return StmtBox::new_ok(
+            Stmt::Throw(expr),
+            pos
+        );
+    }
+
+    // Try/catch statement
+    if input.match_keyword("try")? {
+        input.eat_ws()?;
+        if input.peek_ch() != '{' {
+            return input.parse_error("expected `{` after `try`");
+        }
+        let try_stmt = parse_block_stmt(input, prog)?;
+
+        if !input.match_keyword("catch")? {
+            return input.parse_error("expected `catch` after `try` block");
+        }
+
+        // Catch binding `(name)` is optional
+        let catch_var = if input.match_token("(")? {
+            input.eat_ws()?;
+            let name = parse_name(input)?;
+            input.expect_token(")")?;
+            Some(name)
+        } else {
+            None
+        };
+
+        input.eat_ws()?;
+        if input.peek_ch() != '{' {
+            return input.parse_error("expected `{` for `catch` block");
+        }
+        let catch_stmt = parse_block_stmt(input, prog)?;
+
+        return StmtBox::new_ok(
+            Stmt::Try {
+                try_stmt,
+                catch_var,
+                catch_decl: None,
+                catch_stmt,
+            },
+            pos
+        );
+    }
+
     // Block statement
     if input.peek_ch() == '{' {
         return parse_block_stmt(input, prog);
@@ -1843,6 +1893,9 @@ mod tests
         let msg = |kw: &str| format!("`{}` is a reserved keyword and cannot be used as a name", kw);
         parse_fails_with("let true = 7;", &msg("true"));
         parse_fails_with("let export = 7;", &msg("export"));
+        parse_fails_with("let try = 7;", &msg("try"));
+        parse_fails_with("let catch = 7;", &msg("catch"));
+        parse_fails_with("let throw = 7;", &msg("throw"));
         parse_fails_with("let var var = 5;", &msg("var"));
         parse_fails_with("fun if() {}", &msg("if"));
         parse_fails_with("fun f(x, nil) {}", &msg("nil"));
@@ -2505,6 +2558,28 @@ mod tests
         parse_fails_with("export class Foo {} export let Foo = 1;", "duplicate exported name \"Foo\"");
         parse_fails_with("export fun f() {} export let f = 1;", "duplicate exported name \"f\"");
         parse_fails_with("export fun f() {} export fun f() {}", "duplicate function name \"f\"");
+    }
+
+    #[test]
+    fn try_catch_throw()
+    {
+        // Valid forms
+        parse_ok("throw 1;");
+        parse_ok("throw 'err';");
+        parse_ok("throw foo(1, 2);");
+        parse_ok("try {} catch (e) {}");
+        parse_ok("try {} catch {}");
+        parse_ok("try { throw 1; } catch (e) { throw e; }");
+        parse_ok("try { try { throw 1; } catch (a) { throw a; } } catch (b) {}");
+
+        // Invalid forms
+        parse_fails("throw;");
+        parse_fails("try {}");
+        parse_fails("try foo(); catch (e) {}");
+        parse_fails("try {} catch (e) foo();");
+        parse_fails("try {} catch () {}");
+        parse_fails("try {} catch (if) {}");
+        parse_fails("catch (e) {}");
     }
 
     #[test]

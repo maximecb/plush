@@ -11,7 +11,7 @@ use crate::object::Object;
 use crate::closure::Closure;
 use crate::array::Array;
 use crate::bytearray::ByteArray;
-use crate::codegen::CompiledFun;
+use crate::codegen::{CatchHandler, CompiledFun};
 use crate::lexer::SrcPos;
 use crate::insns::{self, NameId, Opcode};
 use crate::gc::{undo_forwarding, Copier, StrTable, UndoLog};
@@ -194,6 +194,10 @@ pub struct Actor
     // Array of compiled instructions
     pub(crate) insns: Vec<Insn>,
 
+    // Exception catch handlers for all compiled functions, indexed by
+    // `CompiledFun::{catch_start, catch_len}`
+    pub(crate) catch_handlers: Vec<CatchHandler>,
+
     // Source position of each compiled instruction, parallel to `insns`.
     // Bytecode is compiled per actor, and can be specialized on values
     // only that actor knows, so the mapping belongs to the actor too
@@ -363,6 +367,7 @@ impl Actor
             stack: Vec::default(),
             frames: Vec::default(),
             insns: Vec::default(),
+            catch_handlers: Vec::default(),
             insn_pos: Vec::default(),
             classes: HashMap::default(),
             funs: HashMap::default(),
@@ -775,6 +780,18 @@ impl Actor
             }
 
             out.push('\n');
+        }
+
+        // Print catch handler ranges relative to the function's entry
+        let handlers = &self.catch_handlers[fun.catch_start..fun.catch_start + fun.catch_len];
+        for h in handlers {
+            let start = h.start_pc - fun.entry_pc;
+            let end = h.end_pc - fun.entry_pc;
+            let target = h.handler_pc - fun.entry_pc;
+            match h.catch_reg {
+                Some(reg) => writeln!(out, "  catch {}..{} -> {} (r{})", start, end, target, reg).unwrap(),
+                None => writeln!(out, "  catch {}..{} -> {}", start, end, target).unwrap(),
+            }
         }
 
         out
@@ -1646,6 +1663,52 @@ impl Actor
         // console output, and other actors can hang waiting for messages
         // that will never arrive.
         std::process::exit(-1);
+    }
+
+    /// Walk the active call frames from top to bottom without mutating them,
+    /// returning the frame index and innermost catch handler covering the throw
+    #[cold]
+    fn find_catch_handler(&self, throw_pc: usize) -> Option<(usize, CatchHandler)>
+    {
+        for idx in (0..self.frames.len()).rev() {
+            // The top frame is executing `throw_pc`; outer frames are stopped
+            // at the call instruction one slot before their callee's `ret_addr`
+            let cur_pc = match self.frames.get(idx + 1) {
+                Some(callee) => callee.ret_addr - 1,
+                None => throw_pc,
+            };
+
+            let fun_id = self.frames[idx].fun.to_fun_id()?;
+            let compiled = self.funs[&fun_id];
+            if compiled.catch_len == 0 {
+                continue;
+            }
+
+            let handlers = &self.catch_handlers[compiled.catch_start..compiled.catch_start + compiled.catch_len];
+            for handler in handlers {
+                if handler.start_pc <= cur_pc && cur_pc < handler.end_pc {
+                    return Some((idx, *handler));
+                }
+            }
+        }
+
+        None
+    }
+
+    /// Report an uncaught thrown value along with the full active stack trace
+    #[cold]
+    fn report_uncaught_exception(&self, val: Value, throw_pc: usize) -> !
+    {
+        let val_str = match val.type_of() {
+            Type::String => val.as_str().to_string(),
+            Type::Int64 => val.to_i64().unwrap().to_string(),
+            Type::Float64 => val.to_f64().unwrap().to_string(),
+            Type::Bool => val.as_bool().to_string(),
+            Type::Nil => "nil".to_string(),
+            _ => format!("{:?}", val),
+        };
+
+        self.report_error("", &format!("uncaught exception: {}", val_str), Some(throw_pc));
     }
 
     /// Call and execute a function in this actor
@@ -2895,6 +2958,33 @@ impl Actor
                     let opnds = insns::ret_imm40::decode(insn);
                     do_return!(Value::from_raw_bits(opnds.imm as u64));
                 }
+
+                Opcode::throw => {
+                    let opnds = insns::throw::decode(insn);
+                    let thrown_val = get_reg!(opnds.src);
+
+                    // Two-phase unwind: search frames first so an uncaught
+                    // exception still reports the full backtrace
+                    match self.find_catch_handler(this_pc) {
+                        Some((target_idx, handler)) => {
+                            while self.frames.len() - 1 > target_idx {
+                                let frame = self.frames.pop().unwrap();
+                                self.stack.resize(frame.prev_top, Value::FIXNUM_ZERO);
+                                bp = frame.prev_bp;
+                            }
+
+                            if let Some(reg) = handler.catch_reg {
+                                set_reg!(reg, thrown_val);
+                            }
+
+                            pc = handler.handler_pc;
+                        }
+
+                        None => {
+                            self.report_uncaught_exception(thrown_val, this_pc);
+                        }
+                    }
+                }
             }
         }
     }
@@ -4043,5 +4133,46 @@ mod tests
         eval_eq("fun f() {} return f instanceof Int64;", Value::FALSE);
         eval_eq("class F {} fun f() {} return f instanceof F;", Value::FALSE);
         eval_eq("fun f() { let x = 1; let c = || x; return c instanceof Int64; } return f();", Value::FALSE);
+    }
+
+    #[test]
+    fn try_catch_throw()
+    {
+        // Normal completion skips catch
+        eval_eq("let var x = 1; try { x = 2; } catch (e) { x = 3; } return x;", Value::fixnum(2));
+
+        // Direct throw and catch in same frame
+        eval_eq("try { throw 42; } catch (e) { return e; }", Value::fixnum(42));
+        eval_eq("try { throw nil; } catch (e) { return e; }", Value::NIL);
+        eval_eq("try { throw true; } catch (e) { return e; }", Value::TRUE);
+
+        // Catch without binding
+        eval_eq("let var x = 0; try { throw 1; } catch { x = 7; } return x;", Value::fixnum(7));
+
+        // Unwinding across function calls
+        eval_eq(
+            "fun c() { throw 99; } fun b() { c(); } fun a() { b(); } try { a(); } catch (e) { return e; }",
+            Value::fixnum(99)
+        );
+
+        // Nested try/catch and rethrow
+        eval_eq(
+            "try { try { throw 10; } catch (e) { throw e + 5; } } catch (e) { return e; }",
+            Value::fixnum(15)
+        );
+    }
+
+    #[test]
+    #[should_panic]
+    fn uncaught_throw()
+    {
+        eval("fun boom() { throw 'fail'; } boom();");
+    }
+
+    #[test]
+    #[should_panic]
+    fn uncaught_rethrow()
+    {
+        eval("try { throw 1; } catch (e) { throw e; }");
     }
 }

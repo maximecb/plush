@@ -182,6 +182,15 @@ pub enum Stmt
 
     Return(ExprBox),
 
+    Throw(ExprBox),
+
+    Try {
+        try_stmt: StmtBox,
+        catch_var: Option<String>,
+        catch_decl: Option<Decl>,
+        catch_stmt: StmtBox,
+    },
+
     Break,
     Continue,
 
