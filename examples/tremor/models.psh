@@ -10,10 +10,10 @@ from image import Image, rgb;
 from jpeg import decode_jpeg;
 from json import parse_json, Error;
 from png import decode_png;
+from math import PI;
 
 let MODEL_DIR = "examples/tremor/models/";
 
-let PI = 3.14159265358979;
 
 // Model textures larger than this along either axis are scaled down to it.
 // Every render actor holds its own copy of every texture.

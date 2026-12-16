@@ -1,4 +1,5 @@
 from random import Xoshiro128;
+from math import TWO_PI;
 
 let rng = Xoshiro128(($time_epoch() * 1000).floor());
 
@@ -174,7 +175,7 @@ class SineOsc
     {
         self.phase = (self.phase + SAMPLE_TIME * freq) % 1.0;
 
-        let v = (2.0 * 3.141592 * self.phase).sin();
+        let v = (TWO_PI * self.phase).sin();
         let normVal = (v + 1) / 2;
 
         return self.minVal + normVal * (self.maxVal - self.minVal);

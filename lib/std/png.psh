@@ -15,7 +15,7 @@
 // whichever way looks to compress best.
 
 from image import Image;
-from deflate import zlib_compress, zlib_decompress;
+from deflate import crc32_range, zlib_compress, zlib_decompress;
 
 // Chunk types, as load_u32() reads their four characters
 let CHUNK_IHDR = 0x52444849;
@@ -458,41 +458,6 @@ fun convert_pixels(img, raw, color_type, palette)
 
 // --- Encoding ---
 
-// Builds the CRC-32 of each byte value, used to checksum chunks
-fun make_crc_table()
-{
-    let table = Array.with_size(256, 0);
-
-    for (let var i = 0; i < 256; ++i) {
-        let var c = i;
-        for (let var k = 0; k < 8; ++k) {
-            if ((c & 1) != 0) {
-                c = 0xEDB88320 ^ (c >> 1);
-            } else {
-                c = c >> 1;
-            }
-        }
-        table[i] = c;
-    }
-
-    return table;
-}
-
-let CRC_TABLE = make_crc_table();
-
-// Computes the CRC-32 of count bytes of data, from index start
-fun crc32(data, start, count)
-{
-    let var c = 0xFFFFFFFF;
-    let end = start + count;
-
-    for (let var i = start; i < end; ++i) {
-        c = CRC_TABLE[(c ^ data[i]) & 255] ^ (c >> 8);
-    }
-
-    return c ^ 0xFFFFFFFF;
-}
-
 // Appends a big-endian 32-bit integer
 fun push_u32_be(out, val)
 {
@@ -514,7 +479,7 @@ fun push_chunk(out, kind, body)
     out.resize(pos + body.len);
     out.memcpy(pos, body, 0, body.len);
 
-    push_u32_be(out, crc32(out, start, out.len - start));
+    push_u32_be(out, crc32_range(out, start, out.len - start));
 }
 
 // Writes row y of an image into line as PNG stores it: R, G, B and A bytes

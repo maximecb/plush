@@ -29,6 +29,8 @@
 // are from PDMP3 by Krister Lagerstrom, and the layout of the scalefactor
 // tables is that of minimp3 by lieff. Both are in the public domain.
 
+from math import PI;
+
 // Streaming MP3 decoder with seeking and optional output resampling
 export class MP3Decoder
 {
@@ -150,8 +152,6 @@ export class MP3Decoder
 }
 
 // --- Framing and stream helpers ---
-
-let PI = 3.141592653589793;
 
 // Layer III bitrates in kbps by 4-bit header index, for MPEG-1 and for
 // the lower sampling frequencies of MPEG-2 and MPEG-2.5

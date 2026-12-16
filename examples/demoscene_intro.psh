@@ -18,6 +18,7 @@ from args import ArgParser;
 from image import Image, rgb, encode_tga, COLOR_WHITE, COLOR_BLACK;
 from pixelfont import PixelFont;
 from wav import AudioData, save_wav;
+from math import PI, HALF_PI;
 
 let args = ArgParser("A demoscene intro synced to a tracker-style tune")
     .flag("mute", "Run without sound, timed by the clock")
@@ -26,7 +27,6 @@ let args = ArgParser("A demoscene intro synced to a tracker-style tune")
     .opt_str("wav", nil, "Render the music to a WAV file and exit")
     .parse_args();
 
-let PI = 3.141592653589793;
 
 // --- Song timing ---
 
@@ -655,7 +655,7 @@ fun atan2(y, x)
 {
     if (x > 0.0) return (y / x).atan();
     if (x < 0.0) return (y / x).atan() + (y >= 0.0 ? PI : -PI);
-    return y > 0.0 ? PI / 2.0 : -PI / 2.0;
+    return y > 0.0 ? HALF_PI : -HALF_PI;
 }
 
 // --- Text ---
@@ -767,7 +767,7 @@ fun draw_copper(fb, t, b)
         for (let var r = -half; r <= half; ++r) {
             let y = cy + r;
             if (y < 0 || y >= H) continue;
-            let lum = (r.to_f() / half * PI / 2.0).cos();
+            let lum = (r.to_f() / half * HALF_PI).cos();
             fb.bytes.fill_u32(y * W, W, shade(BAR_COLORS[k], b * (0.15 + 1.05 * lum)));
         }
     }

@@ -1,3 +1,5 @@
+from math import PI, HALF_PI, deg_to_rad;
+
 let FRAME_WIDTH = 800;
 let FRAME_HEIGHT = 600;
 
@@ -6,13 +8,6 @@ let LIGHT_DIRECTION = Vec3(0.5, 1.0, -0.5).normalize();
 let AMBIENT_LIGHT = 0.4; // A small constant light
 
 // --- 3D Math and Classes ---
-
-let PI = 3.1415926535;
-
-// Converts an angle from degrees to radians
-fun deg2rad(deg) {
-    return deg * PI / 180.0;
-}
 
 class Image {
     init(self, width, height) {
@@ -318,7 +313,7 @@ class Camera {
 
     // Calculates the projection matrix for the camera
     projection_matrix(self, aspect) {
-        let fov_x_rad = deg2rad(self.fov_x);
+        let fov_x_rad = deg_to_rad(self.fov_x);
         let fov_y_rad = 2 * ((fov_x_rad / 2.0).tan() / aspect).atan();
         return perspective(fov_y_rad, aspect, self.near, self.far);
     }
@@ -702,8 +697,8 @@ let image = Image(FRAME_WIDTH, FRAME_HEIGHT);
 
 let var ball_data = generate_amiga_ball(0.5, 16, 32);
 let grid_data = generate_grid(16, 0.2);
-let wall1 = grid_data.transform(mat4_rotx(-PI/2));
-let wall2 = grid_data.transform(mat4_rotz(-PI/2));
+let wall1 = grid_data.transform(mat4_rotx(-HALF_PI));
+let wall2 = grid_data.transform(mat4_rotz(-HALF_PI));
 grid_data.append(wall1);
 //grid_data.append(wall2);
 

@@ -9,6 +9,8 @@
 // All intermediate values stay within 62-bit fixnum range, so generating
 // numbers never allocates.
 
+from math import TWO_PI;
+
 // Base class for generators. Subclasses define next_u32().
 export class RNG
 {
@@ -73,7 +75,7 @@ export class RNG
         // Box-Muller needs its first uniform value to be strictly positive
         let u1 = (self.next_u32().to_f() + 1.0) / 4294967296.0;
         let u2 = self.next_u32().to_f() / 4294967296.0;
-        return mu + sigma * (-2.0 * u1.ln()).sqrt() * (6.283185307179586 * u2).cos();
+        return mu + sigma * (-2.0 * u1.ln()).sqrt() * (TWO_PI * u2).cos();
     }
 
     // Returns true or false with equal probability

@@ -1,4 +1,4 @@
-from deflate import deflate, inflate, zlib_compress, zlib_decompress;
+from deflate import crc32, crc32_range, deflate, inflate, zlib_compress, zlib_decompress, gzip_compress, gzip_decompress;
 
 // Streams produced by zlib, each one made to use a given kind of block
 
@@ -318,3 +318,103 @@ round_trip(fibonacci_distances());
 let abc = zlib_compress(str_bytes("abc"));
 assert(abc[0] == 0x78);
 assert(abc.load_u32(abc.len - 4) == 0x27_01_4D_02);
+
+// --- CRC-32 ---
+
+// Standard IEEE 802.3 CRC-32 test vectors
+assert(crc32(ByteArray.with_size(0)) == 0x00000000);
+assert(crc32(#[.utf8 "123456789"]) == 0xCBF43926);
+assert(crc32(#[.utf8 "abc"]) == 0x352441C2);
+
+// Sub-range CRC-32 matches full CRC-32 of the slice
+let padded = #[.utf8 "xx123456789yy"];
+assert(crc32_range(padded, 2, 9) == 0xCBF43926);
+assert(crc32_range(padded, 5, 0) == 0x00000000);
+
+// --- Gzip ---
+
+// Known gzip stream for "hello\n" produced by standard gzip (with FNAME)
+let GZIP_HELLO = #[.hex
+    1F 8B 08 08 00 00 00 00 00 03
+    68 65 6C 6C 6F 2E 74 78 74 00
+    CB 48 CD C9 C9 E7 02 00
+    20 30 3A 36 06 00 00 00
+];
+assert(same(gzip_decompress(GZIP_HELLO, nil), #[.utf8 "hello\n"]));
+assert(same(gzip_decompress(GZIP_HELLO, 6), #[.utf8 "hello\n"]));
+assert(gzip_decompress(GZIP_HELLO, 5) == nil);
+
+// Gzip round-trips across empty, small, repetitive, and noisy inputs
+fun gzip_round_trip(bytes)
+{
+    let packed = gzip_compress(bytes);
+    assert(packed.len >= 18);
+    assert(packed[0] == 0x1F && packed[1] == 0x8B && packed[2] == 8);
+    assert(packed.load_u32(packed.len - 8) == crc32(bytes));
+    assert(packed.load_u32(packed.len - 4) == (bytes.len & 0xFFFFFFFF));
+
+    let unpacked = gzip_decompress(packed, nil);
+    assert(unpacked != nil);
+    assert(same(unpacked, bytes));
+}
+
+gzip_round_trip(ByteArray.with_size(0));
+gzip_round_trip(#[.utf8 "a"]);
+gzip_round_trip(#[.utf8 "hello world!"]);
+gzip_round_trip(text(4000));
+gzip_round_trip(noise(5000, 99));
+
+// Gzip header with FEXTRA, FNAME, FCOMMENT, and FHCRC all present
+let payload = #[.utf8 "payload with all optional header fields"];
+let raw_deflate = deflate(payload);
+let full_gz = #[
+    .hex 1F 8B 08 1E 00 00 00 00 00 FF
+    .u16 4 .hex DE AD BE EF
+    .utf8 "test.txt\0"
+    .utf8 "a comment\0"
+];
+full_gz.push_u16(crc32(full_gz) & 0xFFFF);
+let def_pos = full_gz.len;
+full_gz.resize(def_pos + raw_deflate.len);
+full_gz.memcpy(def_pos, raw_deflate, 0, raw_deflate.len);
+full_gz.push_u32(crc32(payload));
+full_gz.push_u32(payload.len);
+assert(same(gzip_decompress(full_gz, nil), payload));
+
+// Bad header CRC is rejected
+let bad_hcrc = ByteArray.with_size(full_gz.len);
+bad_hcrc.memcpy(0, full_gz, 0, full_gz.len);
+bad_hcrc[def_pos - 1] = bad_hcrc[def_pos - 1] ^ 1;
+assert(gzip_decompress(bad_hcrc, nil) == nil);
+
+// Concatenated multi-member gzip streams
+let part1 = gzip_compress(#[.utf8 "first "]);
+let part2 = gzip_compress(#[.utf8 "second"]);
+let concat_gz = ByteArray.with_size(part1.len + part2.len);
+concat_gz.memcpy(0, part1, 0, part1.len);
+concat_gz.memcpy(part1.len, part2, 0, part2.len);
+assert(same(gzip_decompress(concat_gz, nil), #[.utf8 "first second"]));
+assert(same(gzip_decompress(concat_gz, 12), #[.utf8 "first second"]));
+assert(gzip_decompress(concat_gz, 11) == nil);
+
+// Corrupted trailer CRC, bad ISIZE, truncated stream, bad magic, and trailing garbage
+let gz_ok = gzip_compress(#[.utf8 "integrity check"]);
+
+let bad_crc = ByteArray.with_size(gz_ok.len);
+bad_crc.memcpy(0, gz_ok, 0, gz_ok.len);
+bad_crc[bad_crc.len - 8] = bad_crc[bad_crc.len - 8] ^ 1;
+assert(gzip_decompress(bad_crc, nil) == nil);
+
+let bad_size = ByteArray.with_size(gz_ok.len);
+bad_size.memcpy(0, gz_ok, 0, gz_ok.len);
+bad_size[bad_size.len - 4] = bad_size[bad_size.len - 4] ^ 1;
+assert(gzip_decompress(bad_size, nil) == nil);
+
+let trailing = ByteArray.with_size(gz_ok.len + 1);
+trailing.memcpy(0, gz_ok, 0, gz_ok.len);
+trailing[gz_ok.len] = 0x42;
+assert(gzip_decompress(trailing, nil) == nil);
+
+assert(gzip_decompress(slice(gz_ok, 0, gz_ok.len - 1), nil) == nil);
+assert(gzip_decompress(ByteArray.with_size(0), nil) == nil);
+assert(gzip_decompress(#[.hex 1F 8B 08 E0 00 00 00 00 00 FF 03 00 00 00 00 00 00 00 00 00], nil) == nil);

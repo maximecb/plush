@@ -37,11 +37,11 @@ from noise import FractalNoise, perlin3d;
 from image import Image, save_tga;
 from random import Xoshiro128;
 from pixelfont import PixelFont;
+from math import PI, HALF_PI;
 
 let FRAME_WIDTH = 960;
 let FRAME_HEIGHT = 540;
 
-let PI = 3.1415926535;
 let FOV_X_DEG = 75.0;
 let CX = FRAME_WIDTH.to_f() * 0.5;
 let CY = FRAME_HEIGHT.to_f() * 0.5;
@@ -5788,8 +5788,8 @@ fun atan2(y, x) {
         if (y >= 0.0) return (y / x).atan() + PI;
         return (y / x).atan() - PI;
     }
-    if (y > 0.0) return PI * 0.5;
-    if (y < 0.0) return 0.0 - PI * 0.5;
+    if (y > 0.0) return HALF_PI;
+    if (y < 0.0) return -HALF_PI;
     return 0.0;
 }
 

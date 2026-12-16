@@ -1,4 +1,5 @@
 from random import Xoshiro128;
+from math import PI;
 
 let rng = Xoshiro128(1);
 
@@ -86,7 +87,6 @@ let bass_patterns = [
 ];
 
 // --- Synthesis State ---
-let PI = 3.1415926535;
 
 // Helper function to draw a rectangle using fill_u32 for efficiency
 fun draw_rect(buffer, x, y, width, height, color) {

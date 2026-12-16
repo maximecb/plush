@@ -31,7 +31,7 @@
 // raw bytes after the response that announces it.
 
 from args import ArgParser;
-from image import Image, rgb, RAINBOW12, decode_tga;
+from image import Image, rgb, hsv_to_rgb, rgb_to_hsv, RAINBOW12, decode_tga;
 from json import parse_json, format_json;
 from sha256 import sha256;
 from pixelfont import PixelFont;
@@ -1063,54 +1063,6 @@ fun valid_username(name)
 fun password_hash(password)
 {
     return sha256(HASH_PREFIX + password).to_hex();
-}
-
-// Converts a hue in [0, 360) and a saturation and value in [0, 1] to a color
-fun hsv_to_rgb(h, s, v)
-{
-    let sector = (h / 60.0).floor();
-    let f = h / 60.0 - sector;
-    let p = v * (1.0 - s);
-    let q = v * (1.0 - s * f);
-    let t = v * (1.0 - s * (1.0 - f));
-
-    // Scales a component to [0, 255]
-    fun byte(c) {
-        return (c * 255.0 + 0.5).floor().clip(0, 255);
-    }
-
-    let i = sector % 6;
-    if (i == 0) return rgb(byte(v), byte(t), byte(p));
-    if (i == 1) return rgb(byte(q), byte(v), byte(p));
-    if (i == 2) return rgb(byte(p), byte(v), byte(t));
-    if (i == 3) return rgb(byte(p), byte(q), byte(v));
-    if (i == 4) return rgb(byte(t), byte(p), byte(v));
-    return rgb(byte(v), byte(p), byte(q));
-}
-
-// Converts a color to its hue, saturation and value, see hsv_to_rgb
-fun rgb_to_hsv(color)
-{
-    let r = ((color >> 16) & 0xFF) / 255.0;
-    let g = ((color >> 8) & 0xFF) / 255.0;
-    let b = (color & 0xFF) / 255.0;
-    let hi = r.max(g).max(b);
-    let d = hi - r.min(g).min(b);
-    let var h = 0.0;
-
-    if (d > 0.0) {
-        if (hi == r)
-            h = 60.0 * ((g - b) / d);
-        else if (hi == g)
-            h = 60.0 * ((b - r) / d + 2.0);
-        else
-            h = 60.0 * ((r - g) / d + 4.0);
-
-        if (h < 0.0)
-            h = h + 360.0;
-    }
-
-    return {h: h, s: hi > 0.0 ? d / hi : 0.0, v: hi};
 }
 
 // Draws a filled ellipse

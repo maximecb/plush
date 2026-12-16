@@ -2762,6 +2762,8 @@ mod tests
         // imported without a leading `./`
         parse_ok("from random import *;");
         parse_ok("from random import Xoshiro128;");
+        parse_ok("from math import PI, deg_to_rad, rad_to_deg;");
+        parse_ok("from fft import fft, ifft, hann_window;");
 
         parse_fails("from nosuchmodule import *;");
         parse_fails("from ./random import *;");

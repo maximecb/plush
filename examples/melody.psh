@@ -1,3 +1,5 @@
+from math import TWO_PI;
+
 fun main() {
     let SAMPLE_RATE = 44100;
     let dev = $audio_open_output(SAMPLE_RATE, 1);
@@ -29,7 +31,7 @@ fun main() {
 
     fun gen_samples(num_samples, freq) {
         let samples = ByteArray.with_size(num_samples * 4);
-        let two_pi = 2.0 * 3.1415926535;
+        let two_pi = TWO_PI;
         let angular_freq = freq * two_pi / SAMPLE_RATE;
 
         for (let var i = 0; i < num_samples; ++i) {

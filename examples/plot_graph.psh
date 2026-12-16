@@ -7,10 +7,10 @@
 from image import Image, rgb, color_r, color_g, color_b;
 from pixelfont import PixelFont;
 from random import Xoshiro128;
+from math import PI;
 
 let rng = Xoshiro128(1);
 
-let PI = 3.141592653589793;
 
 let WIDTH = 1000;
 let HEIGHT = 720;

@@ -4,10 +4,10 @@
 // Escape or Q closes the window; Space pauses the turntable.
 
 from args import ArgParser;
+from math import PI;
 
 let WIDTH = 800;
 let HEIGHT = 600;
-let PI = 3.141592653589793;
 let RED = 0xFFEF302B;
 let DARK_RED = 0xFFAA1423;
 let TRIM = 0xFF171C24;

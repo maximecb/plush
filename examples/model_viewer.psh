@@ -45,6 +45,7 @@ from jpeg import decode_jpeg;
 from json import parse_json, Error;
 from png import decode_png;
 from pixelfont import PixelFont;
+from math import PI;
 
 let FRAME_WIDTH = 960;
 let FRAME_HEIGHT = 720;
@@ -69,7 +70,6 @@ let FOCAL = FRAME_HEIGHT.to_f() * 1.1;
 let CENTER_X = (FRAME_WIDTH.idiv(2)).to_f();
 let CENTER_Y = (FRAME_HEIGHT.idiv(2)).to_f();
 
-let PI = 3.14159265358979;
 let TURN_SPEED = 1.8;
 let SPIN_SPEED = 0.2;
 let DRAG_SENS = 0.008;

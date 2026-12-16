@@ -1,3 +1,5 @@
+from fft import fft, hann_window;
+
 // Constants
 let SAMPLE_RATE = 44100;
 let NUM_CHANNELS = 1;
@@ -5,7 +7,6 @@ let WINDOW_WIDTH = 800;
 let WINDOW_HEIGHT = 600;
 let FFT_SIZE = 512; // Must be a power of 2
 let NUM_FREQUENCY_BANDS = 32;
-let PI = 3.141592653589793;
 let DECAY_FACTOR = 0.94; // For gradual decay
 let BAR_HORIZONTAL_GAP = 2; // Horizontal gap between bars
 
@@ -18,96 +19,6 @@ let AUDIO_FRAME_TIME = 1000 * (FFT_SIZE / SAMPLE_RATE);
 fun rgb32(r, g, b) {
     // The alpha channel is set to 0xFF (fully opaque)
     return 0xFF000000 | (r << 16) | (g << 8) | b;
-}
-
-// Function to perform in-place iterative FFT (Cooley-Tukey)
-fun fft(real_parts, imag_parts, inverse) {
-    let n = real_parts.num_f32(); // Number of complex samples
-    if (n == 0) {
-        return;
-    }
-
-    // Bit-reversal permutation
-    let var i = 0;
-    let var j = 0;
-    while (i < n) {
-        if (j > i) {
-            // Swap real parts
-            let temp_re = real_parts.get_f32(i);
-            real_parts.set_f32(i, real_parts.get_f32(j));
-            real_parts.set_f32(j, temp_re);
-
-            // Swap imaginary parts
-            let temp_im = imag_parts.get_f32(i);
-            imag_parts.set_f32(i, imag_parts.get_f32(j));
-            imag_parts.set_f32(j, temp_im);
-        }
-        let var m = n.idiv(2);
-        while (m >= 1 && j >= m) {
-            j = j - m;
-            m = m.idiv(2);
-        }
-        j = j + m;
-        i = i + 1;
-    }
-
-    // Cooley-Tukey butterfly operations
-    let var len = 2;
-    while (len <= n) {
-        let var ang = 2.0 * PI / len;
-        if (inverse) {
-            ang = -ang;
-        }
-        let wlen_re = ang.cos();
-        let wlen_im = ang.sin();
-
-        let var i = 0;
-        while (i < n) {
-            let var w_re = 1.0;
-            let var w_im = 0.0;
-            let var j = 0;
-            while (j < len.idiv(2)) {
-                let u_re = real_parts.get_f32(i + j);
-                let u_im = imag_parts.get_f32(i + j);
-
-                let x_half_re = real_parts.get_f32(i + j + len.idiv(2));
-                let x_half_im = imag_parts.get_f32(i + j + len.idiv(2));
-                let v_re = x_half_re * w_re - x_half_im * w_im;
-                let v_im = x_half_re * w_im + x_half_im * w_re;
-
-                real_parts.set_f32(i + j, u_re + v_re);
-                imag_parts.set_f32(i + j, u_im + v_im);
-
-                real_parts.set_f32(i + j + len.idiv(2), u_re - v_re);
-                imag_parts.set_f32(i + j + len.idiv(2), u_im - v_im);
-
-                let next_w_re = w_re * wlen_re - w_im * wlen_im;
-                let next_w_im = w_re * wlen_im + w_im * wlen_re;
-                w_re = next_w_re;
-                w_im = next_w_im;
-
-                j = j + 1;
-            }
-            i = i + len;
-        }
-        len = len * 2;
-    }
-
-    if (inverse) {
-        for (let var k = 0; k < n; ++k) {
-            real_parts.set_f32(k, real_parts.get_f32(k) / n);
-            imag_parts.set_f32(k, imag_parts.get_f32(k) / n);
-        }
-    }
-}
-
-// Function to apply a Hanning window to a buffer
-fun hanning_window(buffer) {
-    let n = buffer.num_f32();
-    for (let var i = 0; i < n; ++i) {
-        let multiplier = 0.5 * (1.0 - (2.0 * PI * i / (n - 1)).cos());
-        buffer.set_f32(i, buffer.get_f32(i) * multiplier);
-    }
 }
 
 fun mel_bins(real_parts, imag_parts, num_bins, min_freq, max_freq, fft_size, sample_rate) {
@@ -172,8 +83,8 @@ fun main() {
 
         let start_time = $time_monotonic();
         imag_parts.zero_fill();
-        hanning_window(real_parts);
-        fft(real_parts, imag_parts, false);
+        hann_window(real_parts);
+        fft(real_parts, imag_parts);
         let magnitudes = mel_bins(real_parts, imag_parts, NUM_FREQUENCY_BANDS, MIN_FREQ, MAX_FREQ, FFT_SIZE, SAMPLE_RATE);
         let end_time = $time_monotonic();
         $println("Audio analysis time: " + ((end_time - start_time) * 1000).format_decimals(1) + "ms (/" + AUDIO_FRAME_TIME.format_decimals(1) + "ms)");

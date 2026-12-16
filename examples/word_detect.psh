@@ -25,6 +25,8 @@ from image import Image, rgb, COLOR_BLACK, COLOR_WHITE, COLOR_RED, COLOR_GREY;
 from pixelfont import PixelFont;
 from wav import AudioData, load_wav, save_wav;
 from csv import parse_csv_file, format_csv;
+from fft import fft, hann_window;
+from math import PI;
 
 let rng = Xoshiro128(1);
 
@@ -35,7 +37,6 @@ let WINDOW_WIDTH = 760;
 let WINDOW_HEIGHT = 560;
 let FFT_SIZE = 512; // Must be a power of 2
 let NUM_MEL_BINS = 32;
-let PI = 3.141592653589793;
 
 let MIN_FREQ = 300.0;
 let MAX_FREQ = 3500.0;
@@ -571,81 +572,6 @@ class ConvNet {
     }
 }
 
-// Function to perform in-place iterative FFT (Cooley-Tukey)
-fun fft(real_parts, imag_parts, inverse) {
-    let n = real_parts.num_f32();
-    if (n == 0) {
-        return;
-    }
-    let var i = 0;
-    let var j = 0;
-    while (i < n) {
-        if (j > i) {
-            let temp_re = real_parts.get_f32(i);
-            real_parts.set_f32(i, real_parts.get_f32(j));
-            real_parts.set_f32(j, temp_re);
-            let temp_im = imag_parts.get_f32(i);
-            imag_parts.set_f32(i, imag_parts.get_f32(j));
-            imag_parts.set_f32(j, temp_im);
-        }
-        let var m = n.idiv(2);
-        while (m >= 1 && j >= m) {
-            j = j - m;
-            m = m.idiv(2);
-        }
-        j = j + m;
-        i = i + 1;
-    }
-    let var len = 2;
-    while (len <= n) {
-        let var ang = 2.0 * PI / len;
-        if (inverse) {
-            ang = -ang;
-        }
-        let wlen_re = ang.cos();
-        let wlen_im = ang.sin();
-        let var i = 0;
-        while (i < n) {
-            let var w_re = 1.0;
-            let var w_im = 0.0;
-            let var j = 0;
-            while (j < len.idiv(2)) {
-                let u_re = real_parts.get_f32(i + j);
-                let u_im = imag_parts.get_f32(i + j);
-                let x_half_re = real_parts.get_f32(i + j + len.idiv(2));
-                let x_half_im = imag_parts.get_f32(i + j + len.idiv(2));
-                let v_re = x_half_re * w_re - x_half_im * w_im;
-                let v_im = x_half_re * w_im + x_half_im * w_re;
-                real_parts.set_f32(i + j, u_re + v_re);
-                imag_parts.set_f32(i + j, u_im + v_im);
-                real_parts.set_f32(i + j + len.idiv(2), u_re - v_re);
-                imag_parts.set_f32(i + j + len.idiv(2), u_im - v_im);
-                let next_w_re = w_re * wlen_re - w_im * wlen_im;
-                let next_w_im = w_re * wlen_im + w_im * wlen_re;
-                w_re = next_w_re;
-                w_im = next_w_im;
-                j = j + 1;
-            }
-            i = i + len;
-        }
-        len = len * 2;
-    }
-    if (inverse) {
-        for (let var k = 0; k < n; ++k) {
-            real_parts.set_f32(k, real_parts.get_f32(k) / n);
-            imag_parts.set_f32(k, imag_parts.get_f32(k) / n);
-        }
-    }
-}
-
-fun hanning_window(buffer) {
-    let n = buffer.num_f32();
-    for (let var i = 0; i < n; ++i) {
-        let multiplier = 0.5 * (1.0 - (2.0 * PI * i / (n - 1)).cos());
-        buffer.set_f32(i, buffer.get_f32(i) * multiplier);
-    }
-}
-
 // Weights of the mel bands over the FFT bins, NUM_MEL_BINS rows of SPEC_BINS.
 // Each band is a triangle peaking at its center bin, with the centers spaced
 // geometrically between MIN_FREQ and MAX_FREQ. Computing the bands as a
@@ -714,8 +640,8 @@ fun shifted_mel_bank(ratio) {
 // of audio. Overwrites real_parts and imag_parts.
 fun compute_spectrum(real_parts, imag_parts) {
     imag_parts.zero_fill();
-    hanning_window(real_parts);
-    fft(real_parts, imag_parts, false);
+    hann_window(real_parts);
+    fft(real_parts, imag_parts);
 
     let spec = ByteArray.with_size(SPEC_BINS * 4);
     for (let var k = 0; k < SPEC_BINS; ++k) {

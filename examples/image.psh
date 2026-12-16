@@ -1,8 +1,7 @@
 // Demo showcasing the drawing primitives of the image module
 
 from image import *;
-
-let PI = 3.1415926535;
+from math import PI;
 let WIDTH = 640;
 let HEIGHT = 480;
 

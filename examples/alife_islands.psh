@@ -35,6 +35,8 @@
 
 from args import ArgParser;
 from random import Xoshiro128;
+from image import hsv_to_rgb;
+from math import PI, HALF_PI, TWO_PI;
 
 // --- Command line ---
 
@@ -432,40 +434,14 @@ fun atan2(y, x) {
         return (y / x).atan();
     if (x < 0.0) {
         if (y >= 0.0)
-            return (y / x).atan() + 3.14159265358979;
-        return (y / x).atan() - 3.14159265358979;
+            return (y / x).atan() + PI;
+        return (y / x).atan() - PI;
     }
     if (y > 0.0)
-        return 1.5707963267949;
+        return HALF_PI;
     if (y < 0.0)
-        return -1.5707963267949;
+        return -HALF_PI;
     return 0.0;
-}
-
-// Hue in [0, 1), saturation and value in [0, 1]
-fun hsv_to_rgb(h, s, v) {
-    let i = (h * 6.0).floor();
-    let f = h * 6.0 - i.to_f();
-    let p = v * (1.0 - s);
-    let q = v * (1.0 - s * f);
-    let t = v * (1.0 - s * (1.0 - f));
-
-    let var r = v;
-    let var g = t;
-    let var b = p;
-
-    let sector = i % 6;
-    if (sector == 1) { r = q; g = v; b = p; }
-    else if (sector == 2) { r = p; g = v; b = t; }
-    else if (sector == 3) { r = p; g = q; b = v; }
-    else if (sector == 4) { r = t; g = p; b = v; }
-    else if (sector == 5) { r = v; g = p; b = q; }
-
-    return rgb32(
-        (r * 255.0).floor().clip(0, 255),
-        (g * 255.0).floor().clip(0, 255),
-        (b * 255.0).floor().clip(0, 255)
-    );
 }
 
 // --- Genomes ---
@@ -533,8 +509,8 @@ fun genome_tags(genome) {
     let p1 = PROJ.dot_f32(0, 1, genome, 0, 1, NUM_WEIGHTS);
     let p2 = PROJ.dot_f32(NUM_WEIGHTS, 1, genome, 0, 1, NUM_WEIGHTS);
 
-    let hue = (atan2(p2, p1) / 6.28318530717959) + 0.5;
-    let color = hsv_to_rgb(hue.clip(0.0, 0.9999), 0.85, 0.95);
+    let hue = (atan2(p2, p1) / TWO_PI) + 0.5;
+    let color = hsv_to_rgb(hue * 360.0, 0.85, 0.95);
 
     // Squashed into -1..1 for the neighbour who senses them
     return [color, p1 / (1.0 + p1.abs()), p2 / (1.0 + p2.abs())];

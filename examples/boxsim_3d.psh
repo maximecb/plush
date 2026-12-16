@@ -27,6 +27,7 @@ from args import ArgParser;
 from image import Image, save_tga, COLOR_BLACK, COLOR_WHITE;
 from random import Xoshiro128;
 from pixelfont import PixelFont;
+from math import deg_to_rad;
 
 // Physics runs at 240 steps per second. Penetration tolerances are metres.
 let STEP = 1.0 / 240.0;
@@ -58,7 +59,7 @@ let PUSH_FORCE = 15.0;
 // Thrown boxes leave the camera at this speed in metres per second.
 let THROW_SPEED = 30.0;
 // Upward tilt of the throw above the view direction, in radians (12 degrees).
-let THROW_ANGLE = 10.0 * 3.141592653589793 / 180.0;
+let THROW_ANGLE = deg_to_rad(10.0);
 let BOX_COLORS = [0xFF5A5F, 0xFFB627, 0x2EC4B6, 0x3A86FF, 0x8338EC, 0xFF4FA3];
 let TOWER_HEIGHT = 6;
 let TOWERS_PER_ROW = 5;

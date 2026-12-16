@@ -2,54 +2,10 @@
 // Based on a tutorial by Lode Vandevenne
 // https://lodev.org/cgtutor/plasma.html
 
+from image import hsv_to_rgb;
+
 let FRAME_WIDTH = 512;
 let FRAME_HEIGHT = 512;
-
-// Convert RGB/RGBA values in the range [0, 255] to a u32 encoding
-fun rgb32(r, g, b)
-{
-    return 0xFF_00_00_00 | (r << 16) | (g << 8) | b;
-}
-
-// Convert a color from HSV format to RGB format
-fun hsv_to_rgb(h, s, v)
-{
-    if (s < 0.01)
-    {
-        // simple gray conversion
-        let c = (v * 255.0).floor();
-        return rgb32(c, c, c);
-    }
-
-    // convert hue from [0, 360( to range [0,6)
-    let var h = h / 60.0;
-    if (h >= 6.0)
-        h = h - 6.0;
-
-    // break "h" down into integer and fractional parts.
-    let i = h.floor();
-    let f = h - i;
-
-    // Compute the permuted RGB values
-    let vi = (f * 255.0).floor();
-    let p = ((v * (1.0 - s)) * 255.0).floor();
-    let q = ((v * (1.0 - (s * f))) * 255.0).floor();
-    let t = ((v * (1.0 - (s * (1.0 - f)))) * 255.0).floor();
-
-    // map v, p, q, and t into red, green, and blue values
-    if (i == 0)
-        return rgb32(vi, t, p);
-    if (i == 1)
-        return rgb32(q, vi, p);
-    if (i == 2)
-        return rgb32(p, vi, t);
-    if (i == 3)
-        return rgb32(p, q, vi);
-    if (i == 4)
-        return rgb32(t, p, vi);
-
-    return rgb32(vi, p, q);
-}
 
 let prog_start_time = $time_monotonic();
 

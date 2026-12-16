@@ -275,3 +275,68 @@ big.clear(COLOR_WHITE);
 big.fill_rect(0, 0, 20, 40, COLOR_BLACK);
 check_greys(big.resize(1, 1), 1, 1, [128]);
 check_greys(big.resize(2, 1), 2, 1, [0, 255]);
+
+// --- HSV and HSL color conversions ---
+
+// Primary and secondary colors in HSV
+assert(hsv_to_rgb(0, 1, 1) == COLOR_RED);
+assert(hsv_to_rgb(60, 1, 1) == COLOR_YELLOW);
+assert(hsv_to_rgb(120, 1, 1) == COLOR_GREEN);
+assert(hsv_to_rgb(180, 1, 1) == rgb(0, 255, 255));
+assert(hsv_to_rgb(240, 1, 1) == COLOR_BLUE);
+assert(hsv_to_rgb(300, 1, 1) == COLOR_MAGENTA);
+
+// Hue wraps cleanly for values outside [0, 360)
+assert(hsv_to_rgb(360, 1, 1) == COLOR_RED);
+assert(hsv_to_rgb(480, 1, 1) == COLOR_GREEN);
+assert(hsv_to_rgb(-120, 1, 1) == COLOR_BLUE);
+assert(hsv_to_rgb(-60, 1, 1) == COLOR_MAGENTA);
+
+// Greys, black, and white in HSV
+assert(hsv_to_rgb(0, 0, 0) == COLOR_BLACK);
+assert(hsv_to_rgb(123, 0, 1) == COLOR_WHITE);
+assert(hsv_to_rgb(200, 0, 0.5) == rgb(128, 128, 128));
+
+// Primary, secondary, and achromatic colors in HSL
+assert(hsl_to_rgb(0, 1, 0.5) == COLOR_RED);
+assert(hsl_to_rgb(60, 1, 0.5) == COLOR_YELLOW);
+assert(hsl_to_rgb(120, 1, 0.5) == COLOR_GREEN);
+assert(hsl_to_rgb(180, 1, 0.5) == rgb(0, 255, 255));
+assert(hsl_to_rgb(240, 1, 0.5) == COLOR_BLUE);
+assert(hsl_to_rgb(300, 1, 0.5) == COLOR_MAGENTA);
+assert(hsl_to_rgb(-120, 1, 0.5) == COLOR_BLUE);
+assert(hsl_to_rgb(720, 1, 0.5) == COLOR_RED);
+assert(hsl_to_rgb(0, 1, 0) == COLOR_BLACK);
+assert(hsl_to_rgb(180, 1, 1) == COLOR_WHITE);
+assert(hsl_to_rgb(90, 0, 0.5) == rgb(128, 128, 128));
+assert(hsl_to_rgb(0, 1, 0.25) == rgb(128, 0, 0));
+assert(hsl_to_rgb(0, 1, 0.75) == rgb(255, 128, 128));
+
+// rgb_to_hsv on primaries, greys, and round-trip
+let hsv_red = rgb_to_hsv(COLOR_RED);
+assert((hsv_red.h - 0.0).abs() < 1e-6 && (hsv_red.s - 1.0).abs() < 1e-6 && (hsv_red.v - 1.0).abs() < 1e-6);
+
+let hsv_green = rgb_to_hsv(COLOR_GREEN);
+assert((hsv_green.h - 120.0).abs() < 1e-6 && (hsv_green.s - 1.0).abs() < 1e-6 && (hsv_green.v - 1.0).abs() < 1e-6);
+
+let hsv_blue = rgb_to_hsv(COLOR_BLUE);
+assert((hsv_blue.h - 240.0).abs() < 1e-6 && (hsv_blue.s - 1.0).abs() < 1e-6 && (hsv_blue.v - 1.0).abs() < 1e-6);
+
+let hsv_black = rgb_to_hsv(COLOR_BLACK);
+assert(hsv_black.h == 0.0 && hsv_black.s == 0.0 && hsv_black.v == 0.0);
+
+let hsv_white = rgb_to_hsv(COLOR_WHITE);
+assert(hsv_white.h == 0.0 && hsv_white.s == 0.0 && (hsv_white.v - 1.0).abs() < 1e-6);
+
+let sample_colors = [
+    COLOR_RED, COLOR_GREEN, COLOR_BLUE, COLOR_YELLOW,
+    COLOR_MAGENTA, COLOR_ORANGE, COLOR_PURPLE, COLOR_TURQUOISE,
+    COLOR_C64_BLUE, COLOR_BLACK, COLOR_WHITE, COLOR_GREY,
+    rgb(17, 93, 211), rgb(240, 12, 88)
+];
+
+for (let var i = 0; i < sample_colors.len; ++i) {
+    let orig = sample_colors[i];
+    let hsv = rgb_to_hsv(orig);
+    assert(hsv_to_rgb(hsv.h, hsv.s, hsv.v) == orig);
+}

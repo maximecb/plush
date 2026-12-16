@@ -1,21 +1,25 @@
 // Compression and decompression of deflate data, as found in zlib streams,
-// PNG and zip
+// gzip, PNG and zip
 //
 //   from deflate import zlib_compress, zlib_decompress;
+//   from deflate import gzip_compress, gzip_decompress, crc32;
 //
-//   let packed = zlib_compress(bytes);
-//   let unpacked = zlib_decompress(packed, nil);
+//   let packed = gzip_compress(bytes);
+//   let unpacked = gzip_decompress(packed, nil);
 //
 // deflate() and inflate() work on bare deflate streams, zlib_compress() and
-// zlib_decompress() on streams wrapped in a zlib header and checksum. All
-// of them take a ByteArray and return a new ByteArray.
+// zlib_decompress() on streams wrapped in a zlib header and checksum, and
+// gzip_compress() and gzip_decompress() on RFC 1952 gzip streams. All of
+// them take a ByteArray and return a new ByteArray.
 //
 // The decompression functions return nil if the data is malformed or cut
 // short. Their second argument is the largest output size to accept, or nil
 // for no limit. Data that would decompress to more than that yields nil,
 // which protects against small inputs crafted to expand to gigabytes. When
 // the size is known ahead of time, passing it also avoids growing the
-// output. The Adler-32 checksum at the end of a zlib stream is not verified.
+// output. gzip_decompress() verifies the CRC-32 and uncompressed size in
+// the trailer and supports concatenated gzip members. The Adler-32 checksum
+// at the end of a zlib stream is not verified.
 //
 // Compression finds repeated sequences of at least 4 bytes with a hash
 // table, takes the longest match it finds at each position, and gives each
@@ -79,6 +83,195 @@ export fun zlib_compress(data)
     Deflater(data, out).run();
     push_u32_be(out, adler32(data));
     return out;
+}
+
+// Compresses data into an RFC 1952 gzip stream with a CRC-32 trailer
+export fun gzip_compress(data)
+{
+    assert(data instanceof ByteArray);
+
+    // 10-byte gzip header: ID1=0x1F, ID2=0x8B, CM=deflate(8), FLG=0,
+    // MTIME=0, XFL=0, OS=unknown(255)
+    let out = #[.hex 1F 8B 08 00 00 00 00 00 00 FF];
+
+    Deflater(data, out).run();
+    out.push_u32(crc32(data));
+    out.push_u32(data.len & 0xFFFFFFFF);
+    return out;
+}
+
+// Decompresses an RFC 1952 gzip stream (including concatenated members).
+// Returns nil if the data is malformed, cut short, fails the header/trailer
+// CRC-32 or size checks, or would decompress to more than max_size bytes
+// when max_size is not nil.
+export fun gzip_decompress(data, max_size)
+{
+    assert(data instanceof ByteArray);
+
+    if (data.len == 0) {
+        return nil;
+    }
+
+    let var pos = 0;
+    let var result = nil;
+    let var total_len = 0;
+
+    // Decode each concatenated gzip member
+    while (pos < data.len) {
+        if (pos + 18 > data.len) {
+            return nil;
+        }
+
+        // Magic bytes (0x1F, 0x8B) and deflate compression method (8)
+        if (data[pos] != 0x1F || data[pos + 1] != 0x8B || data[pos + 2] != 8) {
+            return nil;
+        }
+
+        let flg = data[pos + 3];
+
+        // Reserved header flag bits must be zero
+        if ((flg & 0xE0) != 0) {
+            return nil;
+        }
+
+        let header_start = pos;
+        pos = pos + 10;
+
+        // Optional extra field (FEXTRA)
+        if ((flg & 4) != 0) {
+            if (pos + 2 > data.len) {
+                return nil;
+            }
+            let xlen = data.load_u16(pos);
+            pos = pos + 2 + xlen;
+            if (pos > data.len) {
+                return nil;
+            }
+        }
+
+        // Optional zero-terminated original filename (FNAME)
+        if ((flg & 8) != 0) {
+            while (pos < data.len && data[pos] != 0) {
+                pos = pos + 1;
+            }
+            if (pos >= data.len) {
+                return nil;
+            }
+            pos = pos + 1;
+        }
+
+        // Optional zero-terminated file comment (FCOMMENT)
+        if ((flg & 16) != 0) {
+            while (pos < data.len && data[pos] != 0) {
+                pos = pos + 1;
+            }
+            if (pos >= data.len) {
+                return nil;
+            }
+            pos = pos + 1;
+        }
+
+        // Optional 16-bit header CRC (FHCRC)
+        if ((flg & 2) != 0) {
+            if (pos + 2 > data.len) {
+                return nil;
+            }
+            let header_crc = crc32_range(data, header_start, pos - header_start) & 0xFFFF;
+            if (data.load_u16(pos) != header_crc) {
+                return nil;
+            }
+            pos = pos + 2;
+        }
+
+        // Need at least the 8-byte trailer after the deflate payload
+        if (pos + 8 > data.len) {
+            return nil;
+        }
+
+        let remaining = max_size == nil ? nil : max_size - total_len;
+        let inf = Inflater(data, pos, remaining);
+        let chunk = inf.run();
+
+        if (chunk == nil) {
+            return nil;
+        }
+
+        // Verify the 8-byte trailer (little-endian CRC-32 and ISIZE)
+        let trailer_pos = inf.pos - (inf.bitcnt >> 3);
+        if (trailer_pos + 8 > data.len) {
+            return nil;
+        }
+
+        let expected_crc = data.load_u32(trailer_pos);
+        let expected_size = data.load_u32(trailer_pos + 4);
+
+        if (crc32(chunk) != expected_crc || (chunk.len & 0xFFFFFFFF) != expected_size) {
+            return nil;
+        }
+
+        pos = trailer_pos + 8;
+
+        // Fast path for a single gzip member avoids an extra copy
+        if (result == nil && pos == data.len) {
+            return chunk;
+        }
+
+        if (result == nil) {
+            result = ByteArray.with_size(0);
+        }
+
+        let dst = result.len;
+        result.resize(dst + chunk.len);
+        result.memcpy(dst, chunk, 0, chunk.len);
+        total_len = result.len;
+    }
+
+    return result;
+}
+
+// Builds the 256-entry lookup table for IEEE 802.3 CRC-32
+fun make_crc_table()
+{
+    let table = Array.with_size(256, 0);
+
+    for (let var i = 0; i < 256; ++i) {
+        let var c = i;
+        for (let var k = 0; k < 8; ++k) {
+            if ((c & 1) != 0) {
+                c = 0xEDB88320 ^ (c >> 1);
+            } else {
+                c = c >> 1;
+            }
+        }
+        table[i] = c;
+    }
+
+    return table;
+}
+
+let CRC_TABLE = make_crc_table();
+
+// Computes the standard IEEE 802.3 / ISO 3309 CRC-32 checksum of a ByteArray
+export fun crc32(data)
+{
+    assert(data instanceof ByteArray);
+    return crc32_range(data, 0, data.len);
+}
+
+// Computes the CRC-32 checksum of count bytes of data, starting at index start
+export fun crc32_range(data, start, count)
+{
+    assert(data instanceof ByteArray);
+    assert(start >= 0 && count >= 0 && start + count <= data.len);
+
+    let var c = 0xFFFFFFFF;
+    let end = start + count;
+
+    for (let var i = start; i < end; ++i) {
+        c = CRC_TABLE[(c ^ data[i]) & 255] ^ (c >> 8);
+    }
+
+    return c ^ 0xFFFFFFFF;
 }
 
 // Longest run of bytes a single match can copy

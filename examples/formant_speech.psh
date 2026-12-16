@@ -9,11 +9,11 @@
 from args import ArgParser;
 from random import Xoshiro128;
 from wav import AudioData, save_wav;
+from math import PI, HALF_PI;
 
 let rng = Xoshiro128(22222);
 
 let SAMPLE_RATE = 44100;
-let PI = 3.141592653589793;
 
 // Samples between formant coefficient updates. Formants move far slower than
 // the audio rate, so recomputing them every sample would be wasted work.
@@ -67,7 +67,7 @@ class Glottis
             g = 0.5 * (1.0 - (PI * u).cos());
         } else if (self.phase < OPEN + CLOSE) {
             let u = (self.phase - OPEN) / CLOSE;
-            g = (0.5 * PI * u).cos();
+            g = (HALF_PI * u).cos();
         }
 
         // Radiation from the lips differentiates the glottal flow

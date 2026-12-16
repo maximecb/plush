@@ -1,4 +1,5 @@
 from args import ArgParser;
+from math import HALF_PI;
 
 fun tan(a) {
     return(a.sin()/a.cos());
@@ -142,7 +143,7 @@ let trianglesIndex = [
 // Projection matrix setup
 let fNear = -0.1;
 let fFar = 1000.0;
-let fFov = 1.5707963; // radians
+let fFov = HALF_PI; // radians
 let fAspectRatio = frame_height / frame_width;
 let fFovRad = 1/tan(fFov*0.5);
 

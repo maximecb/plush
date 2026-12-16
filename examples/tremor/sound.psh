@@ -20,11 +20,10 @@
 // To add a sound: write a Voice subclass and give it a name in make_voice().
 
 from wav import load_wav;
+from math import PI, HALF_PI, TAU;
 
 let SAMPLE_RATE = 44100;
 let DT = 1.0 / SAMPLE_RATE.to_f();
-let PI = 3.14159265358979;
-let TAU = 2.0 * PI;
 
 // The most sounds that can play at once. A new one past that is dropped.
 let MAX_VOICES = 24;
@@ -749,9 +748,9 @@ class ArcVoice extends Voice {
             if (self.burst) {
                 env = (t / 0.002).min(1.0) * (1.0 - (t - self.len) / ARC_RELEASE).clip(0.0, 1.0);
             } else if (t < ARC_SEAM) {
-                env = (t / ARC_SEAM * PI * 0.5).sin();
+                env = (t / ARC_SEAM * HALF_PI).sin();
             } else if (t > self.len) {
-                env = ((self.end - t).max(0.0) / ARC_SEAM * PI * 0.5).sin();
+                env = ((self.end - t).max(0.0) / ARC_SEAM * HALF_PI).sin();
             }
 
             // Now and then it surges for a few discharges, many times louder

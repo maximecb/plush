@@ -1,0 +1,65 @@
+// Mathematical constants and helper functions
+//
+//   from math import PI, deg_to_rad, rad_to_deg, lerp;
+//
+//   let angle = deg_to_rad(45);
+//   $println(angle.sin());
+
+// Ratio of a circle's circumference to its diameter
+export let PI = 3.141592653589793;
+
+// Quarter turn in radians (PI / 2)
+export let HALF_PI = 1.5707963267948966;
+
+// Full turn in radians (2 * PI)
+export let TWO_PI = 6.283185307179586;
+
+// Full turn in radians (alias of TWO_PI)
+export let TAU = 6.283185307179586;
+
+// Euler's number
+export let E = 2.718281828459045;
+
+// Square root of 2
+export let SQRT2 = 1.4142135623730951;
+
+// Natural logarithm of 2
+export let LN2 = 0.6931471805599453;
+
+// Natural logarithm of 10
+export let LN10 = 2.302585092994046;
+
+// Convert degrees to radians
+export fun deg_to_rad(deg)
+{
+    return deg.to_f() * (PI / 180.0);
+}
+
+// Convert radians to degrees
+export fun rad_to_deg(rad)
+{
+    return rad.to_f() * (180.0 / PI);
+}
+
+// Linearly interpolate between a and b by t
+export fun lerp(a, b, t)
+{
+    let af = a.to_f();
+    let bf = b.to_f();
+    return af + (bf - af) * t.to_f();
+}
+
+// Compute the interpolation factor of v between a and b
+export fun inv_lerp(a, b, v)
+{
+    let af = a.to_f();
+    let bf = b.to_f();
+    return (v.to_f() - af) / (bf - af);
+}
+
+// Smooth Hermite interpolation between 0 and 1 for x in [edge0, edge1]
+export fun smoothstep(edge0, edge1, x)
+{
+    let t = inv_lerp(edge0, edge1, x).clip(0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}

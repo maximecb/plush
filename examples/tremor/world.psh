@@ -8,6 +8,7 @@
 
 from png import load_png;
 from ./screen import ScreenTexture, SCREEN_W, screen_shown;
+from math import PI;
 
 export let TEX_DIR = "examples/tremor/textures/";
 
@@ -21,7 +22,6 @@ export let TEXELS_PER_METER = 40.0;
 // curve everything else uses
 export let NUM_LEVELS = 16;
 
-let PI = 3.14159265358979;
 export let PLANE_EPS = 0.00025;
 let BIG = 409.6;
 

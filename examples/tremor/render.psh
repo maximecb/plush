@@ -35,6 +35,7 @@
 
 from image import Image;
 from random import Xoshiro128;
+from math import TWO_PI;
 from ./config import FRAME_WIDTH, FRAME_HEIGHT;
 from ./world import LAVA_GRID, SWELL_MAX;
 from ./models import models, Projection, Light;
@@ -1053,7 +1054,7 @@ let star_rng = Xoshiro128(12345);
 
 // Spread over the whole dome, since the player can turn to face any of it
 for (let var i = 0; i < NUM_STARS; ++i) {
-    let az = star_rng.float(0.0, 1.0) * 6.2831853;
+    let az = star_rng.float(0.0, 1.0) * TWO_PI;
     let el = 0.05 + star_rng.float(0.0, 1.0) * 1.4;
     let ce = el.cos();
     star_dx[i] = ce * az.sin();
