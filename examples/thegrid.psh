@@ -3,7 +3,7 @@
 // https://github.com/maximecb/uvm/blob/master/ncc/examples/thegrid.c
 
 from image import hsl_to_rgb;
-from math import deg_to_rad;
+from math import TWO_PI, deg_to_rad;
 
 let FRAME_WIDTH = 800;
 let FRAME_HEIGHT = 600;
@@ -133,11 +133,236 @@ fun draw_line3d(buffer, persp, v0, v1, color) {
     draw_line(buffer, x0, y0, x1, y1, color);
 }
 
-// --- Color ---
+// --- Audio (Tron: Legacy inspired bassline & drones) ---
+
+let SAMPLE_RATE = 44100;
+let MUSIC_BPM = 114;
+let MUSIC_LEVEL = 0.42;
+
+// Samples per sixteenth-note step
+let STEP_SAMPLES = (SAMPLE_RATE * 60).idiv(MUSIC_BPM * 4);
+
+// Dark C-minor cinematic progression (i - bVII - bVI - V), two bars per chord
+let BASS_ROOTS = [36, 34, 32, 31];
+let DRONE_CHORDS = [
+    [48, 55, 63], // Cm: C3, G3, Eb4
+    [46, 53, 62], // Bb: Bb2, F3, D4
+    [44, 51, 60], // Ab: Ab2, Eb3, C4
+    [43, 50, 59], // G:  G2, D3, B3
+];
+
+// Rolling 16th-note bass accents and occasional octave jumps
+let BASS_ACCENT = [1.0, 0.55, 0.80, 0.55, 0.95, 0.55, 0.85, 0.60, 1.0, 0.55, 0.80, 0.65, 0.95, 0.55, 0.90, 0.70];
+let BASS_OCTAVE = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0];
+
+// Message sent from the main loop to control the background audio actor
+class AudioControl {
+    init(self, stop, muted) {
+        self.stop = stop;
+        self.muted = muted;
+    }
+}
+
+// Convert a MIDI note number to frequency in Hz
+fun midi_to_freq(note) {
+    return 440.0 * (2.0).pow((note - 69) / 12.0);
+}
+
+// Background audio actor that synthesizes a pulsing analog bassline and
+// evolving harmonic drones in real time
+fun audio_actor() {
+    let dev = $audio_open_output(SAMPLE_RATE, 1);
+    if (dev == nil) {
+        $println("no audio device, running silent");
+    }
+
+    let step = 1.0 / SAMPLE_RATE;
+    let var buf = ByteArray.with_size(0);
+    let var muted = false;
+    let var master_gain = 0.0;
+
+    // Sequencer state
+    let var sample_in_step = STEP_SAMPLES;
+    let var seq_step = 15;
+    let var seq_bar = -1;
+
+    // Bass synthesizer state (detuned saw + sub square through 2-pole filter)
+    let var bass_freq = midi_to_freq(36);
+    let var bass_phase1 = 0.0;
+    let var bass_phase2 = 0.23;
+    let var bass_sub_phase = 0.0;
+    let var bass_env = 0.0;
+    let var bass_vel = 1.0;
+    let var bass_lp1 = 0.0;
+    let var bass_lp2 = 0.0;
+
+    // Sub-drone state (smoothly gliding fundamental + fifth)
+    let var sub_freq_tgt = midi_to_freq(36);
+    let var sub_freq = sub_freq_tgt;
+    let var sub_phase = 0.0;
+    let var fifth_phase = 0.0;
+
+    // Detuned chord drone pad (two oscillators per chord tone)
+    let drone_freq_tgt = Array.with_size(6, 130.81);
+    let drone_freq = Array.with_size(6, 130.81);
+    let drone_phase = [0.0, 0.31, 0.62, 0.17, 0.48, 0.79];
+    let var drone_lp1 = 0.0;
+    let var drone_lp2 = 0.0;
+    let var drone_lfo = 0.0;
+    let var sweep_lfo = 0.0;
+
+    // Serve AudioNeeded callbacks and control messages until stopped
+    loop {
+        let msg = $actor_recv();
+
+        if (msg instanceof AudioControl) {
+            if (msg.stop) {
+                break;
+            }
+            muted = msg.muted;
+            continue;
+        }
+
+        if (dev == nil || !(msg instanceof AudioNeeded)) {
+            continue;
+        }
+
+        let n = msg.num_samples;
+        if (buf.len != n * 4) {
+            buf = ByteArray.with_size(n * 4);
+        }
+
+        let target_gain = muted ? 0.0 : MUSIC_LEVEL;
+
+        // Synthesize n mono float32 samples directly in registers
+        for (let var i = 0; i < n; ++i) {
+            // Smooth gain for click-free startup and mute transitions
+            master_gain = master_gain + (target_gain - master_gain) * 0.00015;
+
+            sample_in_step = sample_in_step + 1;
+            if (sample_in_step >= STEP_SAMPLES) {
+                sample_in_step = 0;
+                seq_step = (seq_step + 1) % 16;
+
+                if (seq_step == 0) {
+                    seq_bar = seq_bar + 1;
+
+                    // Hold each chord for two bars (8-bar cycle)
+                    let chord_idx = (seq_bar.idiv(2)) % 4;
+                    let notes = DRONE_CHORDS[chord_idx];
+
+                    sub_freq_tgt = midi_to_freq(BASS_ROOTS[chord_idx]);
+
+                    for (let var k = 0; k < 3; ++k) {
+                        let f = midi_to_freq(notes[k]);
+                        drone_freq_tgt[k * 2] = f * 0.996;
+                        drone_freq_tgt[k * 2 + 1] = f * 1.004;
+                    }
+                }
+
+                let chord_idx = (seq_bar.idiv(2)) % 4;
+                let root = BASS_ROOTS[chord_idx];
+                let note = root + 12 * BASS_OCTAVE[seq_step];
+                bass_freq = midi_to_freq(note);
+                bass_vel = BASS_ACCENT[seq_step];
+                bass_env = 1.0;
+            }
+
+            // Slow LFOs for filter breathing and phrase tension
+            drone_lfo = drone_lfo + 0.055 * step;
+            if (drone_lfo >= 1.0) {
+                drone_lfo = drone_lfo - 1.0;
+            }
+
+            sweep_lfo = sweep_lfo + 0.03 * step;
+            if (sweep_lfo >= 1.0) {
+                sweep_lfo = sweep_lfo - 1.0;
+            }
+
+            let sweep = 0.5 + 0.5 * (sweep_lfo * TWO_PI).sin();
+
+            // 1. Sub-drone: deep gliding root sine + soft fifth harmonic
+            sub_freq = sub_freq + (sub_freq_tgt - sub_freq) * 0.0004;
+            sub_phase = sub_phase + sub_freq * step;
+            if (sub_phase >= 1.0) {
+                sub_phase = sub_phase - 1.0;
+            }
+
+            fifth_phase = fifth_phase + (sub_freq * 1.5) * step;
+            if (fifth_phase >= 1.0) {
+                fifth_phase = fifth_phase - 1.0;
+            }
+
+            let sub_drone = (sub_phase * TWO_PI).sin() * 0.42
+                          + (fifth_phase * TWO_PI).sin() * (0.12 + 0.08 * sweep);
+
+            // 2. Chord drone: six slowly gliding detuned saws through a sweeping LPF
+            let var drone_sum = 0.0;
+            for (let var k = 0; k < 6; ++k) {
+                let f = drone_freq[k] + (drone_freq_tgt[k] - drone_freq[k]) * 0.0003;
+                drone_freq[k] = f;
+
+                let var ph = drone_phase[k] + f * step;
+                if (ph >= 1.0) {
+                    ph = ph - 1.0;
+                }
+                drone_phase[k] = ph;
+                drone_sum = drone_sum + ph;
+            }
+
+            let drone_raw = (drone_sum - 3.0) * 0.33;
+            let drone_cut = 0.014 + 0.022 * (0.5 + 0.5 * (drone_lfo * TWO_PI).sin());
+            drone_lp1 = drone_lp1 + (drone_raw - drone_lp1) * drone_cut;
+            drone_lp2 = drone_lp2 + (drone_lp1 - drone_lp2) * drone_cut;
+
+            // 3. Bassline: tight detuned saws + sub pulse through a snappy filter
+            bass_phase1 = bass_phase1 + (bass_freq * 0.998) * step;
+            if (bass_phase1 >= 1.0) {
+                bass_phase1 = bass_phase1 - 1.0;
+            }
+
+            bass_phase2 = bass_phase2 + (bass_freq * 1.002) * step;
+            if (bass_phase2 >= 1.0) {
+                bass_phase2 = bass_phase2 - 1.0;
+            }
+
+            bass_sub_phase = bass_sub_phase + (bass_freq * 0.5) * step;
+            if (bass_sub_phase >= 1.0) {
+                bass_sub_phase = bass_sub_phase - 1.0;
+            }
+
+            let saw1 = bass_phase1 * 2.0 - 1.0;
+            let saw2 = bass_phase2 * 2.0 - 1.0;
+            let sub_sq = bass_sub_phase < 0.5 ? 0.35 : -0.35;
+            let bass_raw = ((saw1 + saw2) * 0.45 + sub_sq) * bass_env * bass_vel;
+
+            let bass_cut = 0.022 + (0.24 + 0.16 * sweep) * bass_env * bass_env;
+            bass_lp1 = bass_lp1 + (bass_raw - bass_lp1) * bass_cut;
+            bass_lp2 = bass_lp2 + (bass_lp1 - bass_lp2) * bass_cut;
+            bass_env = bass_env * 0.99974;
+
+            // Gentle overdrive for analog warmth
+            let bass_hot = bass_lp2 * 4.5;
+            let bass = bass_hot / (1.0 + bass_hot.abs());
+
+            // Mix voices and soft-clip the master output
+            let mix = (sub_drone * 0.55 + drone_lp2 * 0.85 + bass * 0.65) * master_gain;
+            let sample = mix / (1.0 + mix.abs() * 0.5);
+            buf.set_f32(i, sample);
+        }
+
+        $audio_write_samples(dev, buf);
+    }
+
+    return 0;
+}
 
 // --- Main ---
 
 fun main() {
+    let audio_id = $actor_spawn(audio_actor);
+    let var muted = false;
+
     let window = $window_create(FRAME_WIDTH, FRAME_HEIGHT, "The Grid", 0);
     let frame_buffer = ByteArray.with_size(FRAME_WIDTH * FRAME_HEIGHT * 4);
 
@@ -196,12 +421,22 @@ fun main() {
 
         // Event handling
         let msg = $actor_poll();
-        if (msg != nil && msg instanceof UIEvent && (msg.kind == 'CLOSE_WINDOW' || (msg.kind == 'KEY_DOWN' && msg.key == 'ESCAPE'))) {
-            break;
+        if (msg != nil && msg instanceof UIEvent) {
+            if (msg.kind == 'CLOSE_WINDOW' || (msg.kind == 'KEY_DOWN' && msg.key == 'ESCAPE')) {
+                break;
+            }
+            if (msg.kind == 'KEY_DOWN' && msg.key == 'M') {
+                muted = !muted;
+                $actor_send(audio_id, AudioControl(false, muted));
+            }
         }
 
         $actor_sleep(0.016);
     }
+
+    // Stop the background audio actor before exiting
+    $actor_send(audio_id, AudioControl(true, true));
+    $actor_join(audio_id);
 }
 
 main();
