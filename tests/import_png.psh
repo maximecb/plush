@@ -5,7 +5,7 @@ from image import Image, rgb, rgba;
 // that is not this library. The filter type changes on every row, and
 // the first row has a different one in each image.
 
-let PNG_GREY = #[\x
+let PNG_GREY = #[.hex
     89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52 00 00 00 15 00 00 00 0C
     08 00 00 00 00 A8 A5 A9 19 00 00 00 B1 49 44 41 54 78 DA 63 60 50 F5 CA
     9F B2 F3 1E B3 86 6F D1 F4 3D 0F D9 B4 03 4A 67 ED 7F C2 98 AA AA 86 09
@@ -18,7 +18,7 @@ let PNG_GREY = #[\x
     47 8A DB AF 8E 6F 00 00 00 00 49 45 4E 44 AE 42 60 82
 ];
 
-let PNG_RGB = #[\x
+let PNG_RGB = #[.hex
     89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52 00 00 00 15 00 00 00 0C
     08 02 00 00 00 02 AC 61 92 00 00 01 45 49 44 41 54 78 DA 63 64 B0 2E 53
     A5 00 30 A5 82 41 1A 18 A4 83 41 06 18 64 82 41 16 18 64 83 41 0E 18 E4
@@ -38,7 +38,7 @@ let PNG_RGB = #[\x
 ];
 
 // With a palette of 40 colors, the first 10 of them translucent
-let PNG_PALETTE = #[\x
+let PNG_PALETTE = #[.hex
     89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52 00 00 00 15 00 00 00 0C
     08 03 00 00 00 BA 10 06 F7 00 00 00 78 50 4C 54 45 00 FF 00 05 FC 01 0A
     F9 04 0F F6 09 14 F3 10 19 F0 19 1E ED 24 23 EA 31 28 E7 40 2D E4 51 32
@@ -57,7 +57,7 @@ let PNG_PALETTE = #[\x
     F5 F8 F9 02 6F 91 4A 48 15 0C F7 62 00 00 00 00 49 45 4E 44 AE 42 60 82
 ];
 
-let PNG_GREY_ALPHA = #[\x
+let PNG_GREY_ALPHA = #[.hex
     89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52 00 00 00 15 00 00 00 0C
     08 04 00 00 00 27 C7 3E 4E 00 00 01 36 49 44 41 54 78 DA 63 66 B0 56 75
     B6 08 F5 CA 88 AD CA EF 6D 9A 3F C5 48 DD C5 32 DC 27 33 AE A6 B0 AF 79
@@ -76,7 +76,7 @@ let PNG_GREY_ALPHA = #[\x
     45 4E 44 AE 42 60 82
 ];
 
-let PNG_RGBA = #[\x
+let PNG_RGBA = #[.hex
     89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52 00 00 00 15 00 00 00 0C
     08 06 00 00 00 8D CE F6 C5 00 00 01 FE 49 44 41 54 78 DA 63 61 B0 2E DB
     A8 4A 65 C0 90 BA E0 B6 58 D7 51 06 EB 0D AF D5 12 AF 0A 78 B7 FD 36 2B
@@ -105,7 +105,7 @@ let PNG_RGBA = #[\x
 
 // The greyscale image with its data split over four chunks, one of them
 // empty, and with other kinds of chunks before and among them
-let PNG_SPLIT = #[\x
+let PNG_SPLIT = #[.hex
     89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52 00 00 00 15 00 00 00 0C
     08 00 00 00 00 A8 A5 A9 19 00 00 00 04 67 41 4D 41 00 00 B1 8F 0B FC 61
     05 00 00 00 07 49 44 41 54 78 DA 63 62 50 F5 CA 14 0F 58 D2 00 00 00 00
@@ -202,7 +202,7 @@ fun push_chunk(out, kind, body)
 // rows. These are stored without compression, which takes no encoder.
 fun make_png(width, height, depth, color_type, interlace, raw)
 {
-    let out = #[\x 89 50 4E 47 0D 0A 1A 0A];
+    let out = #[.hex 89 50 4E 47 0D 0A 1A 0A];
 
     let header = ByteArray.with_size(0);
     push_u32_be(header, width);
@@ -215,7 +215,7 @@ fun make_png(width, height, depth, color_type, interlace, raw)
     push_chunk(out, "IHDR", header);
 
     // A zlib header, one stored block, and a checksum left as zero
-    let idat = #[\x 78 01 01];
+    let idat = #[.hex 78 01 01];
     idat.push_u16(raw.len);
     idat.push_u16(raw.len ^ 0xFFFF);
     let pos = idat.len;
@@ -229,7 +229,7 @@ fun make_png(width, height, depth, color_type, interlace, raw)
 }
 
 // A 2 by 2 greyscale image, to check that make_png() works
-let small = decode_png(make_png(2, 2, 8, 0, 0, #[\x 00 0A 14 00 1E 28]));
+let small = decode_png(make_png(2, 2, 8, 0, 0, #[.hex 00 0A 14 00 1E 28]));
 assert(small.width == 2);
 assert(small.height == 2);
 assert(small.get_pixel(0, 0) == rgb(10, 10, 10));
@@ -238,39 +238,39 @@ assert(small.get_pixel(0, 1) == rgb(30, 30, 30));
 assert(small.get_pixel(1, 1) == rgb(40, 40, 40));
 
 // A single pixel
-let pixel = decode_png(make_png(1, 1, 8, 6, 0, #[\x 00 01 02 03 04]));
+let pixel = decode_png(make_png(1, 1, 8, 6, 0, #[.hex 00 01 02 03 04]));
 assert(pixel.get_pixel(0, 0) == rgba(1, 2, 3, 4));
 
 // Filter types that don't exist
-assert(decode_png(make_png(2, 2, 8, 0, 0, #[\x 05 0A 14 00 1E 28])) == nil);
-assert(decode_png(make_png(2, 2, 8, 0, 0, #[\x 00 0A 14 FF 1E 28])) == nil);
+assert(decode_png(make_png(2, 2, 8, 0, 0, #[.hex 05 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(2, 2, 8, 0, 0, #[.hex 00 0A 14 FF 1E 28])) == nil);
 
 // Too few rows and too many
-assert(decode_png(make_png(2, 2, 8, 0, 0, #[\x 00 0A 14 00 1E])) == nil);
-assert(decode_png(make_png(2, 2, 8, 0, 0, #[\x 00 0A 14 00 1E 28 00])) == nil);
+assert(decode_png(make_png(2, 2, 8, 0, 0, #[.hex 00 0A 14 00 1E])) == nil);
+assert(decode_png(make_png(2, 2, 8, 0, 0, #[.hex 00 0A 14 00 1E 28 00])) == nil);
 assert(decode_png(make_png(2, 2, 8, 0, 0, ByteArray.with_size(0))) == nil);
 
 // Formats that are not supported: other bit depths and interlacing
-assert(decode_png(make_png(2, 2, 16, 0, 0, #[\x 00 0A 14 00 1E 28])) == nil);
-assert(decode_png(make_png(2, 2, 4, 0, 0, #[\x 00 0A 00 1E])) == nil);
-assert(decode_png(make_png(2, 2, 8, 0, 1, #[\x 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(2, 2, 16, 0, 0, #[.hex 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(2, 2, 4, 0, 0, #[.hex 00 0A 00 1E])) == nil);
+assert(decode_png(make_png(2, 2, 8, 0, 1, #[.hex 00 0A 14 00 1E 28])) == nil);
 
 // Color types that don't exist
-assert(decode_png(make_png(2, 2, 8, 1, 0, #[\x 00 0A 14 00 1E 28])) == nil);
-assert(decode_png(make_png(2, 2, 8, 5, 0, #[\x 00 0A 14 00 1E 28])) == nil);
-assert(decode_png(make_png(2, 2, 8, 7, 0, #[\x 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(2, 2, 8, 1, 0, #[.hex 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(2, 2, 8, 5, 0, #[.hex 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(2, 2, 8, 7, 0, #[.hex 00 0A 14 00 1E 28])) == nil);
 
 // A palette image with no palette
-assert(decode_png(make_png(2, 2, 8, 3, 0, #[\x 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(2, 2, 8, 3, 0, #[.hex 00 0A 14 00 1E 28])) == nil);
 
 // Empty sizes
-assert(decode_png(make_png(0, 2, 8, 0, 0, #[\x 00 00])) == nil);
+assert(decode_png(make_png(0, 2, 8, 0, 0, #[.hex 00 00])) == nil);
 assert(decode_png(make_png(2, 0, 8, 0, 0, ByteArray.with_size(0))) == nil);
 
 // Enormous sizes, which must fail without allocating or overflowing
-assert(decode_png(make_png(60000, 60000, 8, 6, 0, #[\x 00 0A 14 00 1E 28])) == nil);
-assert(decode_png(make_png(0xFFFFFFFF, 0xFFFFFFFF, 8, 6, 0, #[\x 00 0A 14 00 1E 28])) == nil);
-assert(decode_png(make_png(1, 0xFFFFFFFF, 8, 0, 0, #[\x 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(60000, 60000, 8, 6, 0, #[.hex 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(0xFFFFFFFF, 0xFFFFFFFF, 8, 6, 0, #[.hex 00 0A 14 00 1E 28])) == nil);
+assert(decode_png(make_png(1, 0xFFFFFFFF, 8, 0, 0, #[.hex 00 0A 14 00 1E 28])) == nil);
 
 // Not a PNG file
 assert(decode_png(ByteArray.with_size(0)) == nil);

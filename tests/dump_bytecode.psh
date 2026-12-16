@@ -18,7 +18,7 @@ fun everything(n)
     let s = "hello";
     let f = 1.5;
     let big = 1234567890123;
-    let bytes = #[\aAB];
+    let bytes = #[.utf8 "AB"];
 
     // Arrays and dictionaries
     let arr = [1, 2, 3];

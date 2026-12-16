@@ -2,7 +2,7 @@ from wav import AudioData, decode_wav, encode_wav, WAV_U8, WAV_I16, WAV_I24, WAV
 
 // Stereo, 3 frames of 16-bit PCM, with a LIST chunk of odd size before
 // fmt and its pad byte, so chunks have to be walked rather than assumed
-let WAV_LIST_FIRST = #[\x
+let WAV_LIST_FIRST = #[.hex
     52 49 46 46 3C 00 00 00 57 41 56 45
     4C 49 53 54 03 00 00 00 61 62 63 00
     66 6D 74 20 10 00 00 00 01 00 02 00 44 AC 00 00 10 B1 02 00 04 00 10 00
@@ -23,7 +23,7 @@ assert(snd.get(2, 0) == -1.0 / 32768.0);
 assert(snd.get(2, 1) == 1.0 / 32768.0);
 
 // Mono 24-bit in the extensible format, whose sub-format GUID says PCM
-let WAV_EXT_24 = #[\x
+let WAV_EXT_24 = #[.hex
     52 49 46 46 42 00 00 00 57 41 56 45
     66 6D 74 20 28 00 00 00 FE FF 01 00 80 BB 00 00 80 32 02 00 03 00 18 00
     16 00 18 00 04 00 00 00
@@ -40,7 +40,7 @@ assert(ext.get(0, 0) == -0.5);
 assert(ext.get(1, 0) == 8388607.0 / 8388608.0);
 
 // 8-bit PCM is unsigned, with silence at 128
-let WAV_U8_DATA = #[\x
+let WAV_U8_DATA = #[.hex
     52 49 46 46 28 00 00 00 57 41 56 45
     66 6D 74 20 10 00 00 00 01 00 01 00 40 1F 00 00 40 1F 00 00 01 00 08 00
     64 61 74 61 03 00 00 00 80 00 C0 00
@@ -142,7 +142,7 @@ assert(odd.load_u32(40) == 3);
 
 // Mono IMA ADPCM, one block of 8 bytes: a header starting at 0 with the
 // smallest step, then the codes 7, 7, 8, 0, 0, 0, 0, 0, worked out by hand
-let WAV_ADPCM_DATA = #[\x
+let WAV_ADPCM_DATA = #[.hex
     52 49 46 46 3C 00 00 00 57 41 56 45
     66 6D 74 20 14 00 00 00 11 00 01 00 40 1F 00 00 00 10 00 00 08 00 04 00 02 00 09 00
     66 61 63 74 04 00 00 00 09 00 00 00

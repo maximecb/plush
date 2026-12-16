@@ -3,31 +3,31 @@ from deflate import deflate, inflate, zlib_compress, zlib_decompress;
 // Streams produced by zlib, each one made to use a given kind of block
 
 // A block with a code of its own, and matches
-let DYNAMIC = #[\x
+let DYNAMIC = #[.hex
     78 DA ED CB B1 0D C0 00 10 C2 C0 59 81 07 F6 DF 20 91 B2 43 2A EC FA 00
     80 D4 39 85 2E 90 4B 57 A1 71 EF 66 54 B3 16 72 42 E3 13 89 AF B9 B9 B9
     B9 B9 B9 B9 B9 B9 B9 B9 7F DC 03 F3 79 8E 3E
 ];
 
 // A block with the predefined codes
-let FIXED = #[\x
+let FIXED = #[.hex
     78 DA CB 48 CD C9 C9 57 C8 40 27 01 68 03 08 B1
 ];
 
 // A block stored without compression
-let STORED = #[\x
+let STORED = #[.hex
     78 01 01 3C 00 C3 FF 61 61 61 61 62 62 63 64 65 66 67 61 63 64 66 61 63
     65 67 62 65 67 63 66 62 65 61 64 61 64 61 65 62 66 63 67 65 62 67 65 63
     61 66 64 63 61 67 66 65 64 63 62 62 61 61 61 61 61 61 61 C7 40 17 49
 ];
 
 // Matches that overlap their own output, to repeat a single byte
-let RUN = #[\x
+let RUN = #[.hex
     78 DA 4B 4C 1C 05 A3 60 14 0C 77 00 00 F9 D8 7A F8
 ];
 
 // A dynamic block, then an empty stored block, then a fixed block
-let MIXED = #[\x
+let MIXED = #[.hex
     78 DA EC CB B1 0D C0 00 10 C2 C0 59 81 07 F6 DF 20 91 B2 43 2A EC FA 00
     80 D4 39 85 2E 90 4B 57 A1 71 EF 66 54 B3 16 72 42 E3 13 89 AF B9 B9 B9
     B9 B9 B9 B9 B9 B9 B9 B9 7F DC 03 00 00 FF FF CB 48 CD C9 C9 57 C8 40 27
@@ -35,7 +35,7 @@ let MIXED = #[\x
 ];
 
 // Literals only, with codes up to 11 bits long
-let RULER = #[\x
+let RULER = #[.hex
     78 01 05 C1 81 61 24 C9 11 04 31 DB 10 59 3D CB 7B F9 EF 8F 00 99 9C 4C
     9E 4C 4E 26 9F 4C 4E 26 4F 26 27 93 9F 4C 4E 26 4F 26 27 93 4F 26 27 93
     27 93 93 C9 9F 4C 4E 26 4F 26 27 93 4F 26 27 93 27 93 93 C9 4F 26 27 93
@@ -162,22 +162,22 @@ for (let var i = 0; i < streams.len; ++i) {
 }
 
 // Not the deflate method, bad check bits, and a preset dictionary
-assert(zlib_decompress(#[\x 79 DA 4B 04 00], nil) == nil);
-assert(zlib_decompress(#[\x 78 DB 4B 04 00], nil) == nil);
-assert(zlib_decompress(#[\x 78 20 4B 04 00], nil) == nil);
+assert(zlib_decompress(#[.hex 79 DA 4B 04 00], nil) == nil);
+assert(zlib_decompress(#[.hex 78 DB 4B 04 00], nil) == nil);
+assert(zlib_decompress(#[.hex 78 20 4B 04 00], nil) == nil);
 
 // A block of the reserved type
-assert(inflate(#[\x 07], nil) == nil);
+assert(inflate(#[.hex 07], nil) == nil);
 
 // A stored block whose size doesn't match its complement
-assert(same(inflate(#[\x 01 01 00 FE FF 2A], nil), #[\x 2A]));
-assert(inflate(#[\x 01 01 00 FF FF 2A], nil) == nil);
+assert(same(inflate(#[.hex 01 01 00 FE FF 2A], nil), #[.hex 2A]));
+assert(inflate(#[.hex 01 01 00 FF FF 2A], nil) == nil);
 
 // A match that reaches back before the start of the output
-assert(inflate(#[\x 03 02], nil) == nil);
+assert(inflate(#[.hex 03 02], nil) == nil);
 
 // More one-bit codes than there can be
-assert(inflate(#[\x 05 00 92 04], nil) == nil);
+assert(inflate(#[.hex 05 00 92 04], nil) == nil);
 
 // Empty input
 assert(inflate(ByteArray.with_size(0), nil) == nil);

@@ -633,47 +633,47 @@ let ROOT_BITS = 8;
 // Canonical big-value Huffman tables stored as (bit_length, (x << 4) | y) byte
 // pairs sorted in ascending left-aligned code order so codewords reconstruct
 // directly from consecutive lengths without storing bit patterns
-let HUFF_1 = #[\x
+let HUFF_1 = #[.hex
     03 11 03 01 02 10 01 00
 ];
 
-let HUFF_2 = #[\x
+let HUFF_2 = #[.hex
     06 22 06 02 05 12 05 21 05 20 03 11 03 01 03 10 01 00
 ];
 
-let HUFF_3 = #[\x
+let HUFF_3 = #[.hex
     06 22 06 02 05 12 05 21 05 20 03 10 02 11 02 01 02 00
 ];
 
-let HUFF_5 = #[\x
+let HUFF_5 = #[.hex
     08 33 08 23 07 32 06 31 07 13 07 03 07 30 07 22 06 12 06 21 06 02 06 20
     03 11 03 01 03 10 01 00
 ];
 
-let HUFF_6 = #[\x
+let HUFF_6 = #[.hex
     07 33 07 03 06 23 06 32 06 30 05 13 05 31 05 22 05 02 04 12 04 21 04 20
     03 01 02 11 03 10 03 00
 ];
 
-let HUFF_7 = #[\x
+let HUFF_7 = #[.hex
     0A 55 0A 45 0A 54 0A 53 09 35 09 44 09 25 09 52 08 15 08 51 09 05 09 34
     08 50 09 43 09 33 08 24 08 42 07 14 07 41 07 40 08 04 08 23 08 32 08 03
     07 13 07 31 07 30 07 22 06 12 05 21 06 02 06 20 04 11 03 01 03 10 01 00
 ];
 
-let HUFF_8 = #[\x
+let HUFF_8 = #[.hex
     0B 55 0B 54 0A 45 09 53 0A 35 0A 44 09 25 09 52 09 05 08 15 08 51 09 34
     09 43 09 50 09 33 08 24 08 42 08 14 07 41 08 04 08 40 08 23 08 32 08 13
     08 31 08 03 08 30 06 22 06 02 06 20 04 12 04 21 02 11 03 01 03 10 02 00
 ];
 
-let HUFF_9 = #[\x
+let HUFF_9 = #[.hex
     09 55 09 45 08 35 08 53 09 54 09 05 08 44 08 25 08 52 08 15 07 51 07 34
     07 43 08 50 08 04 07 24 07 42 07 33 07 40 06 14 06 41 06 23 06 32 05 13
     05 31 06 03 06 30 05 22 05 02 04 12 04 21 04 20 03 11 03 01 03 10 03 00
 ];
 
-let HUFF_10 = #[\x
+let HUFF_10 = #[.hex
     0B 77 0B 67 0B 76 0B 57 0B 75 0B 66 0A 47 0A 74 0A 56 0A 65 0A 37 0A 73
     0A 46 0B 55 0B 54 0A 63 09 27 09 72 0A 64 0A 07 09 70 09 62 0A 45 0A 35
     09 06 0A 53 0A 44 08 17 08 71 09 36 09 26 0A 25 0A 52 09 15 09 51 0A 34
@@ -682,7 +682,7 @@ let HUFF_10 = #[\x
     04 11 03 01 03 10 01 00
 ];
 
-let HUFF_11 = #[\x
+let HUFF_11 = #[.hex
     0A 77 0A 67 0A 76 0A 75 0A 66 0A 47 0A 74 0B 57 0B 55 0A 56 0A 65 09 37
     09 73 09 46 0A 45 0A 54 0A 35 0A 53 08 27 08 72 09 64 09 07 07 71 08 17
     08 70 08 36 08 63 08 60 09 44 09 25 09 52 09 05 08 15 07 62 08 26 08 06
@@ -691,7 +691,7 @@ let HUFF_11 = #[\x
     03 11 03 01 03 10 02 00
 ];
 
-let HUFF_12 = #[\x
+let HUFF_12 = #[.hex
     0A 77 0A 67 09 76 09 57 09 75 09 66 09 47 09 74 09 65 08 56 08 37 09 73
     09 55 08 27 08 72 08 46 08 64 08 17 08 71 09 07 09 70 08 36 08 63 08 45
     08 54 08 44 09 06 09 05 07 26 07 62 07 61 08 16 08 60 08 35 08 53 08 25
@@ -700,7 +700,7 @@ let HUFF_12 = #[\x
     04 00 03 11 03 01 03 10
 ];
 
-let HUFF_13 = #[\x
+let HUFF_13 = #[.hex
     13 FE 13 FC 12 FD 11 ED 10 FF 10 EF 10 DF 10 EE 10 CF 10 DE 10 BF 10 FB
     10 CE 10 DC 11 AF 11 E9 0F EC 0F DD 10 FA 10 CD 0F BE 0F EB 0F 9F 0F F9
     0F EA 0F BD 0F DB 0F 8F 0F F8 0F CC 10 AE 10 9E 0F 8E 10 7F 10 7E 0E F7
@@ -725,7 +725,7 @@ let HUFF_13 = #[\x
     04 11 04 01 03 10 01 00
 ];
 
-let HUFF_15 = #[\x
+let HUFF_15 = #[.hex
     0D FF 0D EF 0D FE 0D DF 0C EE 0D FD 0D CF 0D FC 0D DE 0D ED 0D BF 0C FB
     0D CE 0D EC 0C DD 0C AF 0C FA 0C BE 0C EB 0C CD 0C DC 0C 9F 0C F9 0C EA
     0C BD 0C DB 0C 8F 0C F8 0C CC 0C 9E 0C E9 0C 7F 0C F7 0C AD 0C DA 0C BC
@@ -750,7 +750,7 @@ let HUFF_15 = #[\x
     03 11 04 01 04 10 03 00
 ];
 
-let HUFF_16 = #[\x
+let HUFF_16 = #[.hex
     0B EF 0B FE 0B DF 0B FD 0B CF 0B FC 0B BF 0B FB 0A AF 0B FA 0B 9F 0B F9
     0B F8 0A 8F 0A 7F 0A F7 0A 6F 0A F6 08 FF 0A 5F 0A F5 09 4F 09 F4 09 F3
     09 F0 0A 3F 10 CE 11 EC 11 DD 0F DE 0F E9 10 EA 10 D9 0E EE 0F ED 0F EB
@@ -775,7 +775,7 @@ let HUFF_16 = #[\x
     04 11 04 01 03 10 01 00
 ];
 
-let HUFF_24 = #[\x
+let HUFF_24 = #[.hex
     08 EF 08 FE 08 DF 08 FD 08 CF 08 FC 08 BF 08 FB 07 FA 08 AF 08 9F 07 F9
     07 F8 08 8F 08 7F 07 F7 07 6F 07 F6 07 5F 07 F5 07 4F 07 F4 07 3F 07 F3
     07 2F 07 F2 07 F1 08 1F 08 F0 09 0F 0B EE 0B DE 0B ED 0B CE 0B EC 0B DD
@@ -802,7 +802,7 @@ let HUFF_24 = #[\x
 
 // Count1 (quad) Huffman table A: each 4-bit symbol is a mask of which of the
 // 4 coefficients are +/-1 (sign bits follow). Table B is simply 15 - bits4.
-let HUFF_QUAD = #[\x
+let HUFF_QUAD = #[.hex
     06 0B 06 0F 06 0D 06 0E 06 07 06 05 05 09 05 06 05 03 05 0A 05 0C 04 02
     04 01 04 04 04 08 01 00
 ];

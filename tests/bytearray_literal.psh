@@ -1,29 +1,42 @@
-let ba = #[\aASCII character sequence];
+// Empty bytearray
+let ba_empty = #[];
+assert(ba_empty.len == 0);
+
+// UTF-8 string directive
+let ba = #[.utf8 "ASCII character sequence"];
 assert(ba[0] == 65);
 assert(ba.len == 24);
 
-let ba_esc = #[\a\t];
-assert(ba_esc.len == 1);
+let ba_esc = #[.utf8 "\t\r\n\0\\\"\x7F"];
+assert(ba_esc.len == 7);
+assert(ba_esc[0] == 9);
+assert(ba_esc[1] == 13);
+assert(ba_esc[2] == 10);
+assert(ba_esc[3] == 0);
+assert(ba_esc[4] == 92);
+assert(ba_esc[5] == 34);
+assert(ba_esc[6] == 127);
 
-let ba_comment = #[\afoo /* comment */];
-assert(ba_comment.len == 4);
+// Multi-byte UTF-8 characters and brackets/slashes inside .utf8
+let ba_unicode = #[.utf8 "\u{E9}]//"];
+assert(ba_unicode.len == 5);
+assert(ba_unicode[0] == 0xC3);
+assert(ba_unicode[1] == 0xA9);
+assert(ba_unicode[2] == 93);
 
-let ba_newline = #[
-    \afoo
-    \abar
+// Comments do not affect quoted strings
+let ba_comment = #[.utf8 "foo" /* comment */];
+assert(ba_comment.len == 3);
+
+let ba_multi = #[
+    .utf8 "foo"
+    .utf8 "bar"
 ];
-assert(ba_newline.len == 6);
+assert(ba_multi.len == 6);
+assert(String.from_utf8(ba_multi, 0, 6) == "foobar");
 
-let ba2 = #[
-    \athis is a multiline
-    \aASCII character
-    \asequence!
-    \aThere can also be escape sequences
-    \alike \t and \n, or \\ inside ASCII sequences
-];
-assert(ba2.len == 118);
-
-let ba_hex = #[\x
+// Hex sequences
+let ba_hex = #[.hex
     FF AA
     BB CC
     DD EE
@@ -32,44 +45,140 @@ assert(ba_hex.len == 6);
 assert(ba_hex[0] == 0xFF);
 assert(ba_hex[5] == 0xEE);
 
-let ba_bin = #[\b
+let ba_hex_packed = #[.hex 89504e47];
+assert(ba_hex_packed.len == 4);
+assert(ba_hex_packed[0] == 0x89);
+assert(ba_hex_packed[3] == 0x47);
+
+// Binary sequences with 8-bit and 4-bit nibble grouping
+let ba_bin = #[.bin
     00110011
-    00000000
+    1000 0001
+    0000 0000
 ];
-assert(ba_bin.len == 2);
+assert(ba_bin.len == 3);
 assert(ba_bin[0] == 0b00110011);
-assert(ba_bin[1] == 0b00000000);
+assert(ba_bin[1] == 0b10000001);
+assert(ba_bin[2] == 0b00000000);
 
-// You can intermix ASCII, hex and binary sequences
-// The control sequences \a, \x and \b allow you to switch modes
+// Unsigned integers (little-endian)
+let ba_u8 = #[.u8 0 1 255];
+assert(ba_u8.len == 3);
+assert(ba_u8[0] == 0);
+assert(ba_u8[1] == 1);
+assert(ba_u8[2] == 255);
+
+let ba_u16 = #[.u16 10 1_000 65_535];
+assert(ba_u16.len == 6);
+assert(ba_u16.load_u16(0) == 10);
+assert(ba_u16.load_u16(2) == 1000);
+assert(ba_u16.load_u16(4) == 65535);
+assert(ba_u16[2] == 0xE8);
+assert(ba_u16[3] == 0x03);
+
+let ba_u32 = #[.u32 1 1_000_000 4_294_967_295];
+assert(ba_u32.len == 12);
+assert(ba_u32.load_u32(0) == 1);
+assert(ba_u32.load_u32(4) == 1000000);
+assert(ba_u32.load_u32(8) == 4294967295);
+
+let ba_u64 = #[.u64 1 18_446_744_073_709_551_615];
+assert(ba_u64.len == 16);
+assert(ba_u64[0] == 1);
+assert(ba_u64[7] == 0);
+assert(ba_u64[8] == 0xFF);
+assert(ba_u64[15] == 0xFF);
+
+// Signed integers (little-endian two's complement)
+let ba_i8 = #[.i8 -128 -1 0 127];
+assert(ba_i8.len == 4);
+assert(ba_i8[0] == 0x80);
+assert(ba_i8[1] == 0xFF);
+assert(ba_i8[2] == 0x00);
+assert(ba_i8[3] == 0x7F);
+
+let ba_i16 = #[.i16 -32_768 -1 32_767];
+assert(ba_i16.len == 6);
+assert(ba_i16[0] == 0x00);
+assert(ba_i16[1] == 0x80);
+assert(ba_i16[2] == 0xFF);
+assert(ba_i16[3] == 0xFF);
+assert(ba_i16[4] == 0xFF);
+assert(ba_i16[5] == 0x7F);
+
+let ba_i32 = #[.i32 -2_147_483_648 -1 2_147_483_647];
+assert(ba_i32.len == 12);
+assert(ba_i32[0] == 0x00);
+assert(ba_i32[3] == 0x80);
+assert(ba_i32[4] == 0xFF);
+assert(ba_i32[7] == 0xFF);
+assert(ba_i32[8] == 0xFF);
+assert(ba_i32[11] == 0x7F);
+
+let ba_i64 = #[.i64 -9_223_372_036_854_775_808 -1 9_223_372_036_854_775_807];
+assert(ba_i64.len == 24);
+assert(ba_i64[0] == 0x00);
+assert(ba_i64[7] == 0x80);
+assert(ba_i64[8] == 0xFF);
+assert(ba_i64[15] == 0xFF);
+assert(ba_i64[16] == 0xFF);
+assert(ba_i64[23] == 0x7F);
+
+// Floating-point numbers (little-endian IEEE 754)
+let ba_f32 = #[.f32 0 1.0 -2.5 1.5e-1];
+assert(ba_f32.len == 16);
+assert(ba_f32.load_f32(0) == 0.0);
+assert(ba_f32.load_f32(4) == 1.0);
+assert(ba_f32.load_f32(8) == -2.5);
+// 1.0f32 is 0x3F800000 in little-endian: 00 00 80 3F
+assert(ba_f32[4] == 0x00);
+assert(ba_f32[5] == 0x00);
+assert(ba_f32[6] == 0x80);
+assert(ba_f32[7] == 0x3F);
+
+let ba_f64 = #[.f64 1.0 -0.0];
+assert(ba_f64.len == 16);
+// 1.0f64 is 0x3FF0000000000000 in little-endian
+assert(ba_f64[6] == 0xF0);
+assert(ba_f64[7] == 0x3F);
+// -0.0f64 has sign bit set in high byte
+assert(ba_f64[8] == 0x00);
+assert(ba_f64[15] == 0x80);
+
+// Zero padding directive
+let ba_zero = #[.zero 0 .u8 7 .zero 4 .u8 9];
+assert(ba_zero.len == 6);
+assert(ba_zero[0] == 7);
+assert(ba_zero[1] == 0);
+assert(ba_zero[4] == 0);
+assert(ba_zero[5] == 9);
+
+// Intermixing directives and comments
 let ba_mix = #[
-    \b
-    00110011
-    00000000
+    .utf8 "GIF89a"
+    .u16 10 10
+    .bin 1000 0000
 
-    // You can even put comments inside of
-    // bytearray literals to explain what is being encoded
-    \x
+    // Comments inside bytearray literals
+    .hex
     FF AA BB CC
-    DD EE BB AA
+    DD EE // Comment inside hex sequence
+    CAFEBABE
 
     /*
     Multiline comments
     also work normally
     */
-    \aASCII data
-
-    \x
-    FF AA
-    BB CC // Comment inside hex sequence
-    DD EE
-    BB AA
-
-    \x
-    CAFEBABE
-
-    \aMore text data// Comment after text
-    \aYet more text // Another comment
+    .zero 4
+    .u32 1 2 3
 ];
-//$println(ba_mix.len);
-assert(ba_mix.len == 60);
+assert(ba_mix.len == 37);
+assert(String.from_utf8(ba_mix, 0, 6) == "GIF89a");
+assert(ba_mix.load_u16(6) == 10);
+assert(ba_mix.load_u16(8) == 10);
+assert(ba_mix[10] == 0b10000000);
+assert(ba_mix[11] == 0xFF);
+assert(ba_mix[20] == 0xBE);
+assert(ba_mix.load_u32(25) == 1);
+assert(ba_mix.load_u32(29) == 2);
+assert(ba_mix.load_u32(33) == 3);

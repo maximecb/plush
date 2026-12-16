@@ -47,7 +47,7 @@ Plush is a dynamically typed language and supports the following data types:
 -   **Bool**: The constants `true` or `false`.
 -   **Nil**: The constant `nil` represents the absence of a value.
 -   **Array**: Ordered collections of values (e.g., `[1, 2, 3]`).
--   **ByteArray**: Raw, mutable byte buffers (e.g., `#[\x 01 02 FF]`).
+-   **ByteArray**: Raw, mutable byte buffers (e.g., `#[.hex 01 02 FF]`).
 -   **Object**: Instances of classes.
 -   **Dictionaries**: Hash maps with string or integer keys, with a JSON-like syntax (e.g., `{a:1, b: 2}`)
 
@@ -294,30 +294,40 @@ this is the length in UTF-8 bytes, not in characters.
 
 ### ByteArray Literals
 
-A `ByteArray` can be written as a literal between `#[` and `]`. The contents are made of sequences,
-each introduced by a backslash command that sets how the bytes that follow are written:
+A `ByteArray` can be written as a literal between `#[` and `]`. Its contents are a sequence of
+directives, each followed by the data it applies to:
 
--   `\x`: hexadecimal bytes, two digits each, in upper or lower case, e.g. `\x 89 50 4e 47`
--   `\b`: binary bytes, exactly eight bits each, e.g. `\b 00000001 11111111`
--   `\a`: ASCII text, e.g. `\aHello world`
+-   `.u8`, `.u16`, `.u32`, `.u64`: unsigned decimal integers in little-endian order
+-   `.i8`, `.i16`, `.i32`, `.i64`: signed decimal integers in little-endian order
+-   `.f32`, `.f64`: IEEE 754 floating-point numbers in little-endian order
+-   `.hex`: bytes written as pairs of hexadecimal digits, in upper or lower case, e.g. `.hex 89 50 4E 47` or `.hex 89504e47`
+-   `.bin`: bytes written as binary digits, most significant bit first, e.g. `.bin 1000 0001` or `.bin 10000001`
+-   `.zero n`: `n` zero bytes
+-   `.utf8 "..."`: the UTF-8 bytes of a double-quoted string literal, with the same escape sequences as string literals and no terminating zero byte
 
-Hex and binary bytes may be separated by whitespace and newlines, so a long sequence can span
-several lines. Sequences of different kinds can be mixed freely in the same literal:
+Integer and floating-point directives accept underscores between digits (e.g. `.u32 1_000_000`),
+and do not accept `0x` or `0b` prefixes. Directives can be mixed freely in the same literal, and
+comments and newlines can appear between directives and items:
 
 ```plush
 let header = #[
-    \aGIF89a
-    \x 0A 00 0A 00
-    \b 10000000
+    .utf8 "GIF89a"
+    .u16 10 10
+    .bin 1000 0000
 ];
+
+let palette = #[.u8 0 0 0 255 .hex FF00FFFF .u32 1 2 3];
+let png_signature = #[.hex 89 50 4E 47 0D 0A 1A 0A];
 ```
 
-ASCII text runs until the end of the line, the `]` that closes the literal, or the next `\x` or
-`\b` command, so a new `\a` is needed on each line. Within the text, the escape sequences `\\`, `\'`, `\"`,
-`\t`, `\r`, `\n` and `\0` are supported, but tabs and non-ASCII characters are not allowed, and the text
-cannot contain a `]`, which would close the literal. Spaces right before a line break are not allowed, since editors
-often strip them. Note that spaces between the text and a comment that follows it on the same line are
-part of the text.
+The digits of `.hex` and `.bin` can be grouped with spaces or newlines so long sequences can span
+multiple lines:
+
+-   Hex digits can be separated between bytes (after any even number of digits).
+-   Binary digits can be separated after any multiple of 4 digits (between nibbles or between bytes), and must add up to a whole number of bytes.
+
+A space anywhere else (e.g. `.hex 8 9` or `.bin 100 00001`), an incomplete byte, or underscores in
+`.hex` or `.bin` are parse errors.
 
 ### Dictionaries
 

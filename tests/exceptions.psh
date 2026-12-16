@@ -59,7 +59,7 @@ assert(round_trip_throw(arr) == arr);
 let dict = { a: 10, b: 20 };
 assert(round_trip_throw(dict) == dict);
 
-let ba = #[\x DE AD BE EF];
+let ba = #[.hex DE AD BE EF];
 assert(round_trip_throw(ba) == ba);
 
 let err_obj = CustomError(404, "not found");
@@ -382,7 +382,7 @@ fun expect_error(fn)
 let e_arr = expect_error(|| { let a = [1, 2]; return a[5]; });
 assert(e_arr.msg.find("out of bounds") != nil);
 
-let e_ba = expect_error(|| { let b = #[\x 01 02]; return b[9]; });
+let e_ba = expect_error(|| { let b = #[.hex 01 02]; return b[9]; });
 assert(e_ba.msg.find("out of bounds") != nil);
 
 expect_error(|| { let d = { a: 1 }; return d["missing"]; });

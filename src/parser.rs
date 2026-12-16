@@ -457,6 +457,9 @@ fn parse_dict(
     )
 }
 
+// Maximum size of a bytearray literal in bytes
+const MAX_BYTEARRAY_LITERAL_BYTES: usize = 32 * 1024 * 1024 * 1024;
+
 // Parse a byte array literal
 fn parse_bytearray(
     input: &mut Lexer,
@@ -466,143 +469,320 @@ fn parse_bytearray(
 {
     let mut bytes: Vec<u8> = Vec::default();
 
-    fn parse_ascii(input: &mut Lexer, bytes: &mut Vec<u8>) -> Result<(), ParseError>
+    // Verify that a bytearray literal item is followed by whitespace,
+    // a comment, a closing bracket, or end of input
+    fn expect_delim(input: &Lexer) -> Result<(), ParseError>
     {
+        if input.eof() {
+            return Ok(());
+        }
+
+        let ch = input.peek_ch();
+
+        if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == ']' {
+            return Ok(());
+        }
+
+        if input.peek_str("//") || input.peek_str("/*") {
+            return Ok(());
+        }
+
+        input.parse_error("unexpected character in bytearray literal")
+    }
+
+    // Parse one or more unsigned decimal integers for .u8/.u16/.u32/.u64
+    fn parse_uint_items<F>(
+        input: &mut Lexer,
+        max: i128,
+        mut push: F,
+    ) -> Result<(), ParseError>
+    where
+        F: FnMut(u64),
+    {
+        let mut count: usize = 0;
+
+        // Read decimal integers until the next directive or closing bracket
         loop {
+            input.eat_ws()?;
+
             let ch = input.peek_ch();
 
-            if ch == ']' {
+            if ch == ']' || ch == '.' || input.eof() {
                 break;
             }
 
-            if input.peek_chars(&['\\', 'x']) {
-                break;
+            if !ch.is_ascii_digit() {
+                return input.parse_error("expected unsigned decimal integer in bytearray literal");
             }
 
-            if input.peek_chars(&['\\', 'b']) {
-                break;
+            let val = input.parse_int(10)?;
+            expect_delim(input)?;
+
+            if val < 0 || val > max {
+                return input.parse_error("integer out of range for bytearray directive");
             }
 
-            if input.peek_chars(&['/', '/']) {
-                break;
-            }
+            push(val as u64);
+            count += 1;
+        }
 
-            if input.peek_chars(&['/', '*']) {
-                break;
-            }
-
-            // End of line terminates the ascii sequence
-            if ch == '\r' || ch == '\n' {
-                if let Some(last_byte) = bytes.last() {
-                    if *last_byte == ' ' as u8 {
-                        return input.parse_error("spaces cannot immediately precede end of line in ascii sequence");
-                    }
-                }
-
-                break;
-            }
-
-            if ch == '\t' {
-                return input.parse_error("tabs disallowed inside bytearray ASCII sequences");
-            }
-
-            // Escape sequence
-            if ch == '\\' {
-                input.eat_ch();
-                let ch = match input.eat_ch() {
-                    '\\' => '\\',
-                    '\'' => '\'',
-                    '\"' => '\"',
-                    't'  => '\t',
-                    'r'  => '\r',
-                    'n'  => '\n',
-                    '0'  => '\0',
-                    _ => return input.parse_error("unknown ASCII escape sequence")
-                };
-
-                bytes.push(ch.try_into().unwrap());
-                continue;
-            }
-
-            if !ch.is_ascii_graphic() && ch != ' ' {
-                break;
-            }
-
-            input.eat_ch();
-            bytes.push(ch.try_into().unwrap());
+        if count == 0 {
+            return input.parse_error("expected at least one integer after bytearray directive");
         }
 
         Ok(())
     }
 
+    // Parse one or more signed decimal integers for .i8/.i16/.i32/.i64
+    fn parse_sint_items<F>(
+        input: &mut Lexer,
+        min: i128,
+        max: i128,
+        mut push: F,
+    ) -> Result<(), ParseError>
+    where
+        F: FnMut(i64),
+    {
+        let mut count: usize = 0;
+
+        // Read signed decimal integers until the next directive or closing bracket
+        loop {
+            input.eat_ws()?;
+
+            let ch = input.peek_ch();
+
+            if ch == ']' || ch == '.' || input.eof() {
+                break;
+            }
+
+            let neg = if ch == '-' {
+                input.eat_ch();
+                true
+            } else {
+                false
+            };
+
+            if !input.peek_ch().is_ascii_digit() {
+                return input.parse_error("expected signed decimal integer in bytearray literal");
+            }
+
+            let mag = input.parse_int(10)?;
+            expect_delim(input)?;
+
+            let val = if neg { -mag } else { mag };
+
+            if val < min || val > max {
+                return input.parse_error("integer out of range for bytearray directive");
+            }
+
+            push(val as i64);
+            count += 1;
+        }
+
+        if count == 0 {
+            return input.parse_error("expected at least one integer after bytearray directive");
+        }
+
+        Ok(())
+    }
+
+    // Parse one or more floating-point numbers for .f32/.f64
+    fn parse_float_items(
+        input: &mut Lexer,
+        bytes: &mut Vec<u8>,
+        is_f32: bool,
+    ) -> Result<(), ParseError>
+    {
+        let mut count: usize = 0;
+
+        // Read floating-point numbers until the next directive or closing bracket
+        loop {
+            input.eat_ws()?;
+
+            let ch = input.peek_ch();
+
+            if ch == ']' || ch == '.' || input.eof() {
+                break;
+            }
+
+            let starts_num = ch.is_ascii_digit()
+                || (ch == '-' && input.peek_ch_at(1).is_ascii_digit());
+
+            if !starts_num {
+                return input.parse_error("expected floating-point number in bytearray literal");
+            }
+
+            let num_str = input.read_numeric()?;
+            expect_delim(input)?;
+
+            if is_f32 {
+                let val: f32 = match num_str.parse::<f32>() {
+                    Ok(v) if v.is_finite() => v,
+                    _ => return input.parse_error("invalid or out-of-range f32 in bytearray literal"),
+                };
+                bytes.extend_from_slice(&val.to_le_bytes());
+            } else {
+                let val: f64 = match num_str.parse::<f64>() {
+                    Ok(v) if v.is_finite() => v,
+                    _ => return input.parse_error("invalid or out-of-range f64 in bytearray literal"),
+                };
+                bytes.extend_from_slice(&val.to_le_bytes());
+            }
+
+            count += 1;
+        }
+
+        if count == 0 {
+            return input.parse_error("expected at least one number after bytearray directive");
+        }
+
+        Ok(())
+    }
+
+    // Parse pairs of hexadecimal digits grouped on byte boundaries
     fn parse_hex(input: &mut Lexer, bytes: &mut Vec<u8>) -> Result<(), ParseError>
     {
+        let mut num_bytes: usize = 0;
+
+        // Read groups of hex digit pairs until the next directive or closing bracket
         loop {
-            // Ignore whitespace
             input.eat_ws()?;
 
             let ch = input.peek_ch();
 
-            if ch == ']' {
+            if ch == ']' || ch == '.' || input.eof() {
                 break;
             }
 
-            if !ch.is_ascii_alphanumeric() {
-                break;
+            if !ch.is_ascii_hexdigit() {
+                return input.parse_error("invalid hex digit in bytearray literal");
             }
 
-            // Read one hex byte
-            let ch0 = input.eat_ch().to_digit(16);
-            let ch1 = input.eat_ch().to_digit(16);
+            // Consume an even number of contiguous hex digits
+            while input.peek_ch().is_ascii_hexdigit() {
+                let d0 = input.eat_ch().to_digit(16).unwrap();
 
-            if ch0 == None || ch1 == None {
-                return input.parse_error("invalid or incomplete hex byte")
+                let d1 = match input.peek_ch().to_digit(16) {
+                    Some(d) => {
+                        input.eat_ch();
+                        d
+                    }
+                    None => return input.parse_error("invalid or incomplete hex byte"),
+                };
+
+                let byte = (d0 * 16 + d1) as u8;
+                bytes.push(byte);
+                num_bytes += 1;
             }
 
-            let byte = (ch0.unwrap() * 16 + ch1.unwrap()) as u8;
-            bytes.push(byte);
+            expect_delim(input)?;
+        }
+
+        if num_bytes == 0 {
+            return input.parse_error("expected hex bytes after .hex");
         }
 
         Ok(())
     }
 
+    // Parse binary digits grouped in multiples of 4 bits, adding up to whole bytes
     fn parse_bin(input: &mut Lexer, bytes: &mut Vec<u8>) -> Result<(), ParseError>
     {
+        let mut pending_hi: Option<u8> = None;
+        let mut num_bytes: usize = 0;
+
+        // Read nibble-aligned runs of binary digits until the next directive or closing bracket
         loop {
-            // Ignore whitespace
             input.eat_ws()?;
 
             let ch = input.peek_ch();
 
-            if ch == ']' {
+            if ch == ']' || ch == '.' || input.eof() {
                 break;
             }
 
             if ch != '0' && ch != '1' {
-                break;
+                return input.parse_error("invalid binary digit in bytearray literal");
             }
 
-            // Read one binary byte
-            let mut byte = 0;
-            for _ in 0..8 {
-                let d = input.eat_ch().to_digit(2);
+            // Consume one or more contiguous 4-bit nibbles
+            while input.peek_ch() == '0' || input.peek_ch() == '1' {
+                let mut nibble: u8 = 0;
 
-                if d == None {
-                    return input.parse_error("each binary byte must contain exactly 8 bits")
+                for _ in 0..4 {
+                    let d = input.eat_ch().to_digit(2);
+
+                    if d.is_none() {
+                        return input.parse_error("binary digits must be grouped in multiples of 4 bits");
+                    }
+
+                    nibble = (nibble << 1) + d.unwrap() as u8;
                 }
 
-                byte = (byte << 1) + d.unwrap() as u8;
+                if let Some(hi) = pending_hi.take() {
+                    bytes.push((hi << 4) | nibble);
+                    num_bytes += 1;
+                } else {
+                    pending_hi = Some(nibble);
+                }
             }
 
-            bytes.push(byte);
+            expect_delim(input)?;
+        }
+
+        if pending_hi.is_some() {
+            return input.parse_error("binary sequence must contain a whole number of bytes");
+        }
+
+        if num_bytes == 0 {
+            return input.parse_error("expected binary digits after .bin");
         }
 
         Ok(())
     }
 
-    loop
+    // Parse a non-negative byte count for .zero
+    fn parse_zero(input: &mut Lexer, bytes: &mut Vec<u8>) -> Result<(), ParseError>
     {
-        // Ignore whitespace
+        input.eat_ws()?;
+
+        if !input.peek_ch().is_ascii_digit() {
+            return input.parse_error("expected non-negative byte count after .zero");
+        }
+
+        let count = input.parse_int(10)?;
+        expect_delim(input)?;
+
+        if count < 0 || count > MAX_BYTEARRAY_LITERAL_BYTES as i128 {
+            return input.parse_error("bytearray literal exceeds maximum size");
+        }
+
+        let new_len = bytes.len().saturating_add(count as usize);
+
+        if new_len > MAX_BYTEARRAY_LITERAL_BYTES {
+            return input.parse_error("bytearray literal exceeds maximum size");
+        }
+
+        bytes.resize(new_len, 0);
+        Ok(())
+    }
+
+    // Parse a double-quoted UTF-8 string literal for .utf8
+    fn parse_utf8(input: &mut Lexer, bytes: &mut Vec<u8>) -> Result<(), ParseError>
+    {
+        input.eat_ws()?;
+
+        if input.peek_ch() != '"' {
+            return input.parse_error("expected double-quoted string literal after .utf8");
+        }
+
+        let s = input.parse_str('"')?;
+        bytes.extend_from_slice(s.as_bytes());
+        Ok(())
+    }
+
+    // Parse directives until the closing bracket
+    loop {
         input.eat_ws()?;
 
         if input.eof() {
@@ -613,17 +793,28 @@ fn parse_bytearray(
             break;
         }
 
-        let ch = input.eat_ch();
-
-        if ch != '\\' {
-            return input.parse_error("expected control sequence inside bytearray literal")
+        if !input.match_char('.') {
+            return input.parse_error("expected directive inside bytearray literal");
         }
 
-        match input.eat_ch() {
-            'a' => parse_ascii(input, &mut bytes)?,
-            'x' => parse_hex(input, &mut bytes)?,
-            'b' => parse_bin(input, &mut bytes)?,
-            _ => return input.parse_error("unknown control sequence in bytearray literal")
+        let dir = input.parse_ident()?;
+
+        match dir.as_str() {
+            "u8" => parse_uint_items(input, u8::MAX as i128, |v| bytes.push(v as u8))?,
+            "u16" => parse_uint_items(input, u16::MAX as i128, |v| bytes.extend_from_slice(&(v as u16).to_le_bytes()))?,
+            "u32" => parse_uint_items(input, u32::MAX as i128, |v| bytes.extend_from_slice(&(v as u32).to_le_bytes()))?,
+            "u64" => parse_uint_items(input, u64::MAX as i128, |v| bytes.extend_from_slice(&v.to_le_bytes()))?,
+            "i8" => parse_sint_items(input, i8::MIN as i128, i8::MAX as i128, |v| bytes.push(v as i8 as u8))?,
+            "i16" => parse_sint_items(input, i16::MIN as i128, i16::MAX as i128, |v| bytes.extend_from_slice(&(v as i16).to_le_bytes()))?,
+            "i32" => parse_sint_items(input, i32::MIN as i128, i32::MAX as i128, |v| bytes.extend_from_slice(&(v as i32).to_le_bytes()))?,
+            "i64" => parse_sint_items(input, i64::MIN as i128, i64::MAX as i128, |v| bytes.extend_from_slice(&v.to_le_bytes()))?,
+            "f32" => parse_float_items(input, &mut bytes, true)?,
+            "f64" => parse_float_items(input, &mut bytes, false)?,
+            "hex" => parse_hex(input, &mut bytes)?,
+            "bin" => parse_bin(input, &mut bytes)?,
+            "zero" => parse_zero(input, &mut bytes)?,
+            "utf8" => parse_utf8(input, &mut bytes)?,
+            _ => return input.parse_error(&format!("unknown directive '.{}' in bytearray literal", dir)),
         }
     }
 
@@ -2216,38 +2407,111 @@ mod tests
     {
         parse_ok("let a = #[];");
         parse_ok("let a = #[ ];");
-        parse_ok("let a = #[\\aascii string foobar];");
-        parse_ok("let a = #[\\aascii string\\tfoobar];");
-        parse_ok("let a = #[\\aascii\n  \\astring\n  \\aover multiple lines];");
+
+        // UTF-8 string directives
+        parse_ok("let a = #[.utf8 \"ascii string foobar\"];");
+        parse_ok("let a = #[.utf8 \"ascii string\\tfoobar\"];");
+        parse_ok("let a = #[.utf8 \"hello\\u{E9}]//\"];");
+        parse_ok("let a = #[.utf8 \"line 1\"\n  .utf8 \"line 2\"];");
 
         // Hex sequences
-        parse_ok("let a = #[\\xFF];");
-        parse_ok("let a = #[\\xFF AA BB];");
-        parse_ok("let a = #[\\xFF\n AA\n BB];");
-        parse_ok("let a = #[\\xFF\n AA\n BB\n \\aascii string];");
-        parse_ok("let a = #[\\xFF\n \\aascii string\n \\xCC];");
-        parse_ok("let a = #[\\x\nFF\nAA\nBB\nCC];");
+        parse_ok("let a = #[.hex FF];");
+        parse_ok("let a = #[.hex FF AA BB];");
+        parse_ok("let a = #[.hex 89504e47];");
+        parse_ok("let a = #[.hex FF\n AA\n BB];");
+        parse_ok("let a = #[.hex FF\n AA\n BB\n .utf8 \"ascii string\"];");
+        parse_ok("let a = #[.hex FF\n .utf8 \"ascii string\"\n .hex CC];");
+        parse_ok("let a = #[.hex\nFF\nAA\nBB\nCC];");
 
-        // Binary sequences
-        parse_ok("let a = #[\\b00000000];");
-        parse_ok("let a = #[\\b00000000 00000001];");
-        parse_ok("let a = #[\\b00000000 \\xFF \\afoobar];");
+        // Binary sequences (8-bit and 4-bit nibble groups)
+        parse_ok("let a = #[.bin 00000000];");
+        parse_ok("let a = #[.bin 1000 0001];");
+        parse_ok("let a = #[.bin 00000000 00000001];");
+        parse_ok("let a = #[.bin 1000 0001 .hex FF .utf8 \"foobar\"];");
 
-        // Can't have space right before a newline in an ascii sequence
-        // This is because the space would be invisible in most editors,
-        // and potentially also automatically removed by the editor
-        parse_fails("let a = #[\\aascii \n];");
+        // Integer directives
+        parse_ok("let a = #[.u8 0 1 255];");
+        parse_ok("let a = #[.u16 0 1_000 65_535];");
+        parse_ok("let a = #[.u32 0 1_000_000 4_294_967_295];");
+        parse_ok("let a = #[.u64 0 18_446_744_073_709_551_615];");
+        parse_ok("let a = #[.i8 -128 0 127];");
+        parse_ok("let a = #[.i16 -32_768 0 32_767];");
+        parse_ok("let a = #[.i32 -2_147_483_648 0 2_147_483_647];");
+        parse_ok("let a = #[.i64 -9_223_372_036_854_775_808 0 9_223_372_036_854_775_807];");
 
-        // Currently ASCII sequences end with every newline
-        // This is to allow spaces at the beginning of each line
-        // for ease of formatting
-        parse_fails("let a = #[\\aascii\nfoo];");
+        // Floating-point and zero directives
+        parse_ok("let a = #[.f32 0 1 -1 0.5 -3.14 1.5e-2];");
+        parse_ok("let a = #[.f64 0.0 -0.0 1_000.25 1e100];");
+        parse_ok("let a = #[.zero 0 .zero 4_096];");
 
-        // Incomplete hex byte
-        parse_fails("let a = #[\\xF];");
+        // Comments inside bytearray literals
+        parse_ok("let a = #[ .u8 1 // comment\n 2 /* block */ 3 ];");
 
-        // Incomplete binary byte
-        parse_fails("let a = #[\\b0000];");
+        // Old backslash commands are rejected
+        parse_fails("let a = #[\\x FF];");
+        parse_fails("let a = #[\\a hello];");
+        parse_fails("let a = #[\\b 00000000];");
+
+        // Unknown or empty directives
+        parse_fails("let a = #[.foo 1];");
+        parse_fails("let a = #[.hex];");
+        parse_fails("let a = #[.bin];");
+        parse_fails("let a = #[.u8];");
+        parse_fails("let a = #[.i8];");
+        parse_fails("let a = #[.f32];");
+        parse_fails("let a = #[.zero];");
+        parse_fails("let a = #[.utf8];");
+        parse_fails("let a = #[.u8 .u16 1];");
+        parse_fails("let a = #[. u8 1];");
+
+        // Single-quoted strings are not allowed in .utf8
+        parse_fails("let a = #[.utf8 'hello'];");
+
+        // Adjacent strings without another .utf8 directive
+        parse_fails("let a = #[.utf8 \"a\" \"b\"];");
+
+        // Multiple counts after .zero
+        parse_fails("let a = #[.zero 4 4];");
+
+        // Hex/binary prefixes are not allowed in integer directives
+        parse_fails("let a = #[.u8 0xFF];");
+        parse_fails("let a = #[.u8 0b1010];");
+        parse_fails("let a = #[.i32 0x10];");
+        parse_fails("let a = #[.zero 0x10];");
+
+        // Out-of-range integers
+        parse_fails("let a = #[.u8 256];");
+        parse_fails("let a = #[.u8 -1];");
+        parse_fails("let a = #[.u16 65536];");
+        parse_fails("let a = #[.u32 4294967296];");
+        parse_fails("let a = #[.u64 18446744073709551616];");
+        parse_fails("let a = #[.i8 -129];");
+        parse_fails("let a = #[.i8 128];");
+        parse_fails("let a = #[.i64 -9223372036854775809];");
+        parse_fails("let a = #[.i64 9223372036854775808];");
+        parse_fails("let a = #[.zero -1];");
+        parse_fails(&format!("let a = #[.zero {}];", MAX_BYTEARRAY_LITERAL_BYTES + 1));
+
+        // Invalid floats
+        parse_fails("let a = #[.f32 .5];");
+        parse_fails("let a = #[.f32 1.];");
+        parse_fails("let a = #[.f32 1e40];");
+        parse_fails("let a = #[.f64 1e400];");
+        parse_fails("let a = #[.u8 1.5];");
+
+        // Incomplete or badly grouped hex bytes
+        parse_fails("let a = #[.hex F];");
+        parse_fails("let a = #[.hex 8 9];");
+        parse_fails("let a = #[.hex FF_AA];");
+        parse_fails("let a = #[.hex 0xFF];");
+        parse_fails("let a = #[.hex GG];");
+
+        // Incomplete or badly grouped binary bytes
+        parse_fails("let a = #[.bin 0000];");
+        parse_fails("let a = #[.bin 100 00001];");
+        parse_fails("let a = #[.bin 1000 0001 0000];");
+        parse_fails("let a = #[.bin 1000_0001];");
+        parse_fails("let a = #[.bin 10002000];");
     }
 
     #[test]

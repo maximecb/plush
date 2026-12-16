@@ -219,7 +219,7 @@ export fun encode_png(img, keep_alpha)
         line = tmp;
     }
 
-    let out = #[\x 89 50 4E 47 0D 0A 1A 0A];
+    let out = #[.hex 89 50 4E 47 0D 0A 1A 0A];
 
     // Size, 8 bits per channel, the color type, and no interlacing. The
     // compression and filter methods only have one valid value.

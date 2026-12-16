@@ -5,7 +5,7 @@ from image import color_r, color_g, color_b;
 // from the pixels that source_r(), source_g() and source_b() give
 
 // Greyscale, 27 by 17, holding the green channel
-let JPEG_GREY = #[\x
+let JPEG_GREY = #[.hex
     FF D8 FF E0 00 10 4A 46 49 46 00 01 01 00 00 01 00 01 00 00 FF DB 00 43
     00 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
     01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
@@ -33,7 +33,7 @@ let JPEG_GREY = #[\x
 
 // Color, 27 by 17, with no chroma subsampling, the standard Huffman
 // tables, and a restart marker after every MCU
-let JPEG_444 = #[\x
+let JPEG_444 = #[.hex
     FF D8 FF E0 00 10 4A 46 49 46 00 01 01 00 00 01 00 01 00 00 FF DB 00 43
     00 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
     01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
@@ -98,7 +98,7 @@ let JPEG_444 = #[\x
 ];
 
 // Color, 27 by 17, with chroma at half the size in both directions
-let JPEG_420 = #[\x
+let JPEG_420 = #[.hex
     FF D8 FF E0 00 10 4A 46 49 46 00 01 01 00 00 01 00 01 00 00 FF DB 00 43
     00 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
     01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
@@ -137,7 +137,7 @@ let JPEG_420 = #[\x
 
 // Color, 19 by 11, with chroma at half the width, and each component
 // in a scan of its own
-let JPEG_422 = #[\x
+let JPEG_422 = #[.hex
     FF D8 FF E0 00 10 4A 46 49 46 00 01 01 00 00 01 00 01 00 00 FF DB 00 43
     00 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
     01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
@@ -173,7 +173,7 @@ let JPEG_422 = #[\x
 ];
 
 // Color, 13 by 9, stored as RGB rather than YCbCr
-let JPEG_RGB = #[\x
+let JPEG_RGB = #[.hex
     FF D8 FF EE 00 0E 41 64 6F 62 65 00 64 00 00 00 00 00 FF DB 00 43 00 01
     01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
     01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01
@@ -341,7 +341,7 @@ assert(decode_jpeg(patch(JPEG_444, interval + 5, 2)) == nil);
 // Not a JPEG file
 assert(decode_jpeg(ByteArray.with_size(0)) == nil);
 assert(decode_jpeg(ByteArray.with_size(100)) == nil);
-assert(decode_jpeg(#[\x FF D8 FF D9]) == nil);
+assert(decode_jpeg(#[.hex FF D8 FF D9]) == nil);
 
 // A file cut short anywhere
 for (let var count = 0; count < JPEG_420.len; ++count) {
