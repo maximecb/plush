@@ -556,18 +556,24 @@ fn is_safe_path(file_path: &str) -> bool
     let file_path = file_path.trim();
     let mut file_path = PathBuf::from(file_path);
 
-    // Guard specifically against touching the source code and tooling
-    // directories of the UVM project itself. We reject the path if any of
-    // its components names one of these directories (case-insensitive). This
-    // is checked on the requested path, before canonicalization, so it also
-    // prevents creating new files under such a directory.
+    // Guard against parent-directory traversal and against touching the
+    // source code and tooling directories of the project itself. Checking
+    // the requested path before canonicalization ensures that paths with
+    // non-existent prefixes (e.g. "x/../../escaped") cannot bypass the check
+    // when trailing components are popped below.
     for comp in file_path.components() {
-        if let Component::Normal(name) = comp {
-            match name.to_string_lossy().to_lowercase().as_str() {
-                "src" | ".cargo" | "cargo.toml" | "cargo.lock" |
-                ".git" | ".github" => return false,
-                _ => {}
+        match comp {
+            Component::ParentDir => return false,
+
+            Component::Normal(name) => {
+                match name.to_string_lossy().to_lowercase().as_str() {
+                    "src" | ".cargo" | "cargo.toml" | "cargo.lock" |
+                    ".git" | ".github" => return false,
+                    _ => {}
+                }
             }
+
+            _ => {}
         }
     }
 
@@ -728,6 +734,10 @@ mod tests
         assert!(!is_safe_path("/usr/bin"));
         assert!(!is_safe_path("/home/user"));
         assert!(!is_safe_path(".."));
+        assert!(!is_safe_path("x/../../escaped"));
+        assert!(!is_safe_path("docs/../../escaped"));
+        assert!(!is_safe_path("docs/../README.md"));
+        assert!(!is_safe_path("a/b/.."));
         assert!(!is_safe_path("run_me.sh"));
         assert!(!is_safe_path("run_me.exe"));
 
@@ -768,6 +778,7 @@ mod tests
         // Safe paths inside CWD
         assert!(is_safe_path("."));
         assert!(is_safe_path("foo.txt"));
+        assert!(is_safe_path("foo..bar.txt"));
         assert!(is_safe_path("data.csv"));
         assert!(is_safe_path("docs/language.md"));
     }
