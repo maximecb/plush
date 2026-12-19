@@ -831,10 +831,15 @@ struct OpInfo
     op: BinOp,
 }
 
+/// Precedence level shared by all comparison operators (non-associative)
+const CMP_PREC: usize = 9;
+
 /// Binary operators and their precedence level.
 /// Lower numbers mean higher precedence.
 /// Follows C precedence except that bitwise &, ^, | bind tighter than
-/// comparisons (like Python/Lua), so `x & 1 == 0` parses as `(x & 1) == 0`.
+/// comparisons (like Python/Lua), so `x & 1 == 0` parses as `(x & 1) == 0`,
+/// and all comparison operators share one non-associative level so chained
+/// comparisons require parentheses.
 /// Note that operators that share some prefix (e.g. &, &&) must be ordered
 /// with the longer operator first.
 const BIN_OPS: [OpInfo; 18] = [
@@ -850,19 +855,19 @@ const BIN_OPS: [OpInfo; 18] = [
 
     // Logical AND, logical OR
     // Placed before bitwise & and | because they are longer tokens
-    OpInfo { op_str: "&&", prec: 11, op: BinOp::And },
-    OpInfo { op_str: "||", prec: 12, op: BinOp::Or },
+    OpInfo { op_str: "&&", prec: 10, op: BinOp::And },
+    OpInfo { op_str: "||", prec: 11, op: BinOp::Or },
 
     OpInfo { op_str: "&", prec: 6, op: BinOp::BitAnd },
     OpInfo { op_str: "^", prec: 7, op: BinOp::BitXor },
     OpInfo { op_str: "|", prec: 8, op: BinOp::BitOr },
 
-    OpInfo { op_str: "<=", prec: 9, op: BinOp::Le },
-    OpInfo { op_str: "<" , prec: 9, op: BinOp::Lt },
-    OpInfo { op_str: ">=", prec: 9, op: BinOp::Ge },
-    OpInfo { op_str: ">" , prec: 9, op: BinOp::Gt },
-    OpInfo { op_str: "==", prec: 10, op: BinOp::Eq },
-    OpInfo { op_str: "!=", prec: 10, op: BinOp::Ne },
+    OpInfo { op_str: "<=", prec: CMP_PREC, op: BinOp::Le },
+    OpInfo { op_str: "<" , prec: CMP_PREC, op: BinOp::Lt },
+    OpInfo { op_str: ">=", prec: CMP_PREC, op: BinOp::Ge },
+    OpInfo { op_str: ">" , prec: CMP_PREC, op: BinOp::Gt },
+    OpInfo { op_str: "==", prec: CMP_PREC, op: BinOp::Eq },
+    OpInfo { op_str: "!=", prec: CMP_PREC, op: BinOp::Ne },
 ];
 
 struct AssignOpInfo
@@ -910,7 +915,7 @@ fn match_assign_op(input: &mut Lexer) -> Result<Option<AssignOpInfo>, ParseError
 }
 
 /// Precedence level of the ternary operator (a? b:c)
-const TERNARY_PREC: usize = 13;
+const TERNARY_PREC: usize = 12;
 
 /// Try to match a binary operator in the input
 fn match_bin_op(input: &mut Lexer) -> Result<Option<OpInfo>, ParseError>
@@ -1032,9 +1037,22 @@ fn parse_expr_inner(
         }
         let new_op = new_op.unwrap();
 
-        // Evaluate the operators with lower precedence than
-        // the new operator we just read
-        eval_lower_prec(&mut op_stack, &mut expr_stack, new_op.prec);
+        // Evaluate operators on the stack that bind tighter than new_op.
+        // Comparisons are non-associative, so reject chaining them without
+        // parentheses (e.g. `a < b < c` or `1 == 2 == false`).
+        if new_op.prec == CMP_PREC {
+            eval_lower_prec(&mut op_stack, &mut expr_stack, CMP_PREC - 1);
+
+            if let Some(top_op) = op_stack.last() {
+                if top_op.prec == CMP_PREC {
+                    return input.parse_error(
+                        "comparison operators cannot be chained without parentheses"
+                    );
+                }
+            }
+        } else {
+            eval_lower_prec(&mut op_stack, &mut expr_stack, new_op.prec);
+        }
 
         op_stack.push(new_op);
 
@@ -2126,8 +2144,108 @@ mod tests
         parse_ok("let x = (1) + 2 + 3 * 4;");
         parse_ok("let x = 1 * -3;");
 
+        // Parenthesized comparisons and comparisons joined by && / || are fine
+        parse_ok("let x = (1 == 2) == false;");
+        parse_ok("let x = (a < b) == (c < d);");
+        parse_ok("let x = a < b && b < c;");
+        parse_ok("let x = a == b || c != d;");
+        parse_ok("let x = a < b ? c == d : e != f;");
+
         // Should not parse
         parse_fails("1 + 2 +;");
+        let chain_err = "comparison operators cannot be chained without parentheses";
+        parse_fails_with("let x = 1 == 2 == false;", chain_err);
+        parse_fails_with("let x = a < b < c;", chain_err);
+        parse_fails_with("let x = a <= b < c;", chain_err);
+        parse_fails_with("let x = a < b == true;", chain_err);
+        parse_fails_with("let x = a == b != c;", chain_err);
+        parse_fails_with("let x = a + 1 < b + 2 == c;", chain_err);
+        parse_fails_with("let x = a < b && c == d == e;", chain_err);
+    }
+
+    /// Format an expression with explicit parentheses around every compound
+    /// node so tests can verify exact operator precedence and associativity
+    fn fmt_expr(expr: &ExprBox) -> String
+    {
+        match expr.expr.as_ref() {
+            Expr::True => "true".to_string(),
+            Expr::False => "false".to_string(),
+            Expr::Nil => "nil".to_string(),
+            Expr::Int64(v) => v.to_string(),
+            Expr::Float64(v) => v.to_string(),
+            Expr::Ident(name) => name.clone(),
+
+            Expr::Index { base, index } => {
+                format!("{}[{}]", fmt_expr(base), fmt_expr(index))
+            }
+
+            Expr::Member { base, field } => {
+                format!("{}.{}", fmt_expr(base), field)
+            }
+
+            Expr::InstanceOf { val, class_name, .. } => {
+                format!("({} instanceof {})", fmt_expr(val), class_name)
+            }
+
+            Expr::Call { callee, args } => {
+                let args_str = args.iter().map(fmt_expr).collect::<Vec<_>>().join(", ");
+                format!("{}({})", fmt_expr(callee), args_str)
+            }
+
+            Expr::Unary { op, child } => {
+                let op_str = match op {
+                    UnOp::Minus => "-",
+                    UnOp::Not => "!",
+                };
+                format!("({}{})", op_str, fmt_expr(child))
+            }
+
+            Expr::Binary { op, lhs, rhs } => {
+                let op_str = match op {
+                    BinOp::Mul => "*",
+                    BinOp::Div => "/",
+                    BinOp::Mod => "%",
+                    BinOp::Add => "+",
+                    BinOp::Sub => "-",
+                    BinOp::LShift => "<<",
+                    BinOp::RShift => ">>",
+                    BinOp::BitAnd => "&",
+                    BinOp::BitXor => "^",
+                    BinOp::BitOr => "|",
+                    BinOp::Le => "<=",
+                    BinOp::Lt => "<",
+                    BinOp::Ge => ">=",
+                    BinOp::Gt => ">",
+                    BinOp::Eq => "==",
+                    BinOp::Ne => "!=",
+                    BinOp::And => "&&",
+                    BinOp::Or => "||",
+                };
+                format!("({} {} {})", fmt_expr(lhs), op_str, fmt_expr(rhs))
+            }
+
+            Expr::Ternary { test_expr, then_expr, else_expr } => {
+                format!(
+                    "({} ? {} : {})",
+                    fmt_expr(test_expr),
+                    fmt_expr(then_expr),
+                    fmt_expr(else_expr),
+                )
+            }
+
+            other => panic!("unexpected expr in fmt_expr: {:?}", other),
+        }
+    }
+
+    /// Parse a single expression and assert its fully parenthesized AST shape
+    fn assert_expr_parses_as(src: &str, expected: &str)
+    {
+        let mut input = Lexer::new(src, "").unwrap();
+        let mut prog = Program::new();
+        let expr = parse_expr(&mut input, &mut prog).unwrap();
+        input.eat_ws().unwrap();
+        assert!(input.eof(), "unparsed trailing input in {:?}", src);
+        assert_eq!(fmt_expr(&expr), expected, "for input {:?}", src);
     }
 
     #[test]
@@ -2135,6 +2253,93 @@ mod tests
     {
         parse_ok("let a = 1? 2:3;");
         parse_ok("let a = 1? (2+3):4;");
+        parse_ok("let a = c1 ? c2 ? 1 : 2 : 3;");
+        parse_ok("let a = c1 ? 1 : c2 ? 2 : 3;");
+        parse_ok("let a = (c1 ? x : y) + (c2 ? z : w);");
+    }
+
+    #[test]
+    fn expr_operator_combinations()
+    {
+        // Arithmetic, shift, and left-associativity
+        assert_expr_parses_as("a - b - c", "((a - b) - c)");
+        assert_expr_parses_as("a / b * c % d", "(((a / b) * c) % d)");
+        assert_expr_parses_as("a + b * c - d / e", "((a + (b * c)) - (d / e))");
+        assert_expr_parses_as("a + b << c - d >> e", "(((a + b) << (c - d)) >> e)");
+
+        // Bitwise precedence between shifts and comparisons
+        assert_expr_parses_as("a | b ^ c & d", "(a | (b ^ (c & d)))");
+        assert_expr_parses_as("a << 1 & b >> 2 ^ c | d", "((((a << 1) & (b >> 2)) ^ c) | d)");
+        assert_expr_parses_as("a + b & c << d", "((a + b) & (c << d))");
+        assert_expr_parses_as("x & 1 == 0", "((x & 1) == 0)");
+        assert_expr_parses_as("a | b != c ^ d", "((a | b) != (c ^ d))");
+        assert_expr_parses_as("a & b < c + d", "((a & b) < (c + d))");
+
+        // Full chain from arithmetic through bitwise, comparisons, logical, and ternary
+        assert_expr_parses_as(
+            "a & 1 == 0 && b | 2 != 3 || c ^ 4 < 5",
+            "((((a & 1) == 0) && ((b | 2) != 3)) || ((c ^ 4) < 5))",
+        );
+        assert_expr_parses_as(
+            "a * 2 + 1 <= b << 1 && c >> 2 >= d - 1",
+            "((((a * 2) + 1) <= (b << 1)) && ((c >> 2) >= (d - 1)))",
+        );
+        assert_expr_parses_as(
+            "a && b || c ? d & 1 == 0 : e | 2 != 3",
+            "(((a && b) || c) ? ((d & 1) == 0) : ((e | 2) != 3))",
+        );
+        assert_expr_parses_as(
+            "a < 0 ? -1 : a > 0 ? 1 : 0",
+            "((a < 0) ? -1 : ((a > 0) ? 1 : 0))",
+        );
+        assert_expr_parses_as(
+            "a ? b ? 1 : 2 : 3",
+            "(a ? (b ? 1 : 2) : 3)",
+        );
+
+        // Unary, postfix, and instanceof mixed with binary operators
+        assert_expr_parses_as("!a && !b || !(c == d)", "(((!a) && (!b)) || (!(c == d)))");
+        assert_expr_parses_as("!!a == !b", "((!(!a)) == (!b))");
+        assert_expr_parses_as("-a * -b + -c", "(((-a) * (-b)) + (-c))");
+        assert_expr_parses_as(
+            "!a && b == -c.d[0]",
+            "((!a) && (b == (-c.d[0])))",
+        );
+        assert_expr_parses_as(
+            "a instanceof Foo && !b instanceof Bar",
+            "((a instanceof Foo) && (!(b instanceof Bar)))",
+        );
+        assert_expr_parses_as(
+            "a instanceof Int64 == true",
+            "((a instanceof Int64) == true)",
+        );
+        assert_expr_parses_as(
+            "f(a < b, c & 1 == 0) == g(d != e)",
+            "(f((a < b), ((c & 1) == 0)) == g((d != e)))",
+        );
+        assert_expr_parses_as("(a < b) == (c < d)", "((a < b) == (c < d))");
+
+        // Adjacent operators without whitespace
+        assert_expr_parses_as("1+-2", "(1 + -2)");
+        assert_expr_parses_as("a*-b/-c", "((a * (-b)) / (-c))");
+        assert_expr_parses_as("a&1==0&&b|2!=3", "(((a & 1) == 0) && ((b | 2) != 3))");
+        assert_expr_parses_as("a<<1|b>>2", "((a << 1) | (b >> 2))");
+        assert_expr_parses_as("a==!b&&c!=!d", "((a == (!b)) && (c != (!d)))");
+        assert_expr_parses_as("x<=-1||x>=-1", "((x <= -1) || (x >= -1))");
+        assert_expr_parses_as("x==-1&&y!=-1", "((x == -1) && (y != -1))");
+
+        // Compound expressions in assignments, indexing, literals, and lambdas
+        parse_ok("x = a == b && c <= d || e >= f;");
+        parse_ok("x += a << 1 | b & 3;");
+        parse_ok("x &= a + b * c;");
+        parse_ok("x <<= a & 3;");
+        parse_ok("x >>= a + 1;");
+        parse_ok("arr[i & 7] |= 1 << (k & 3);");
+        parse_ok("let r = arr[i << 1 | 1] + obj.m(x & 3 == 0 ? 1 : 2);");
+        parse_ok("let xs = [a < b, c == d, e & 1 != 0, f ? g : h];");
+        parse_ok("let obj = { ok: a & 1 == 0 && b > 0, val: x << 2 | y & 3 };");
+        parse_ok("let f = |x, y| x & 1 == 0 && y > 0 ? x + y : x - y;");
+        parse_ok("let v = (a == 1 ? b : c) == d;");
     }
 
     #[test]

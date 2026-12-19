@@ -103,7 +103,7 @@ Plush supports a range of arithmetic, comparison, and logical operators:
 -   **Logical**: `&&`, `||`, `!`
 -   **Bitwise**: `&`, `|`, `^`, `~`, `<<`, `>>`
 
-Bitwise operators bind tighter than comparison operators, so `x & 1 == 0` is parsed as `(x & 1) == 0`.
+Bitwise operators bind tighter than comparison operators, so `x & 1 == 0` is parsed as `(x & 1) == 0`. Comparison operators are non-associative and cannot be chained without parentheses (write `a < b && b < c` or `(a == b) == c`).
 
 The shift operators work on 64-bit integers. Bits shifted past either end are dropped, so `1 << 63`
 is the most negative integer, and `>>` preserves the sign. The shift amount must be between 0 and 63,
