@@ -340,3 +340,75 @@ for (let var i = 0; i < sample_colors.len; ++i) {
     let hsv = rgb_to_hsv(orig);
     assert(hsv_to_rgb(hsv.h, hsv.s, hsv.v) == orig);
 }
+
+// --- Clipped draw_line ---
+
+// Horizontal line extending past both edges must not wrap onto adjacent rows
+let canvas = Image(10, 10);
+canvas.clear(COLOR_BLACK);
+canvas.draw_line(-50, 4, 50, 4, COLOR_RED);
+for (let var y = 0; y < 10; ++y) {
+    for (let var x = 0; x < 10; ++x) {
+        assert(canvas.get_pixel(x, y) == (y == 4 ? COLOR_RED : COLOR_BLACK));
+    }
+}
+
+// Vertical line extending past top and bottom
+canvas.clear(COLOR_BLACK);
+canvas.draw_line(3, -100, 3, 100, COLOR_GREEN);
+for (let var y = 0; y < 10; ++y) {
+    for (let var x = 0; x < 10; ++x) {
+        assert(canvas.get_pixel(x, y) == (x == 3 ? COLOR_GREEN : COLOR_BLACK));
+    }
+}
+
+// Diagonal passing through the whole image from far off-screen
+canvas.clear(COLOR_BLACK);
+canvas.draw_line(-1000, -1000, 1000, 1000, COLOR_BLUE);
+for (let var y = 0; y < 10; ++y) {
+    for (let var x = 0; x < 10; ++x) {
+        assert(canvas.get_pixel(x, y) == (x == y ? COLOR_BLUE : COLOR_BLACK));
+    }
+}
+
+// Completely off-screen lines leave the image untouched
+canvas.clear(COLOR_BLACK);
+canvas.draw_line(-10, -5, -1, -5, COLOR_WHITE);
+canvas.draw_line(10, 0, 20, 10, COLOR_WHITE);
+canvas.draw_line(-5, 4, 4, -5, COLOR_WHITE);
+canvas.draw_line(-5, -5, -5, -5, COLOR_WHITE);
+for (let var i = 0; i < 100; ++i) {
+    assert(canvas.bytes.get_u32(i) == COLOR_BLACK);
+}
+
+// Line grazing exactly one corner draws only that corner pixel
+canvas.clear(COLOR_BLACK);
+canvas.draw_line(-5, 5, 5, -5, COLOR_YELLOW);
+for (let var y = 0; y < 10; ++y) {
+    for (let var x = 0; x < 10; ++x) {
+        assert(canvas.get_pixel(x, y) == (x == 0 && y == 0 ? COLOR_YELLOW : COLOR_BLACK));
+    }
+}
+
+// --- color_lerp and color_scale ---
+
+assert(color_lerp(COLOR_BLACK, COLOR_WHITE, 0) == COLOR_BLACK);
+assert(color_lerp(COLOR_BLACK, COLOR_WHITE, 1) == COLOR_WHITE);
+assert(color_lerp(COLOR_BLACK, COLOR_WHITE, 0.5) == rgb(128, 128, 128));
+assert(color_lerp(COLOR_RED, COLOR_BLUE, 0.5) == rgb(128, 0, 128));
+
+// Out-of-range t is clamped to [0, 1]
+assert(color_lerp(COLOR_RED, COLOR_BLUE, -0.5) == COLOR_RED);
+assert(color_lerp(COLOR_RED, COLOR_BLUE, 2.0) == COLOR_BLUE);
+
+// Alpha is interpolated along with RGB
+assert(color_lerp(rgba(10, 20, 30, 0), rgba(110, 220, 130, 200), 0.5) == rgba(60, 120, 80, 100));
+
+// color_scale darkens, brightens, clamps, and preserves alpha
+assert(color_scale(COLOR_WHITE, 0) == COLOR_BLACK);
+assert(color_scale(COLOR_WHITE, 1) == COLOR_WHITE);
+assert(color_scale(COLOR_WHITE, 0.5) == rgb(128, 128, 128));
+assert(color_scale(rgb(100, 200, 50), 2.0) == rgb(200, 255, 100));
+assert(color_scale(rgb(100, 200, 50), -1.0) == COLOR_BLACK);
+assert(color_scale(COLOR_WHITE, 1e30) == COLOR_WHITE);
+assert(color_scale(rgba(100, 200, 50, 0x80), 0.5) == rgba(50, 100, 25, 0x80));

@@ -77,6 +77,34 @@ export fun color_r(p) { return (p >> 16) & 0xFF; }
 export fun color_g(p) { return (p >>  8) & 0xFF; }
 export fun color_b(p) { return (p >>  0) & 0xFF; }
 
+// Linearly interpolate all four channels (A, R, G, B) between two colors.
+// t is clamped to [0, 1].
+export fun color_lerp(a, b, t)
+{
+    let u = t.to_f().clip(0.0, 1.0);
+    let inv = 1.0 - u;
+
+    let ca = (((a >> 24) & 0xFF).to_f() * inv + ((b >> 24) & 0xFF).to_f() * u + 0.5).floor();
+    let cr = (((a >> 16) & 0xFF).to_f() * inv + ((b >> 16) & 0xFF).to_f() * u + 0.5).floor();
+    let cg = (((a >> 8) & 0xFF).to_f() * inv + ((b >> 8) & 0xFF).to_f() * u + 0.5).floor();
+    let cb = ((a & 0xFF).to_f() * inv + (b & 0xFF).to_f() * u + 0.5).floor();
+
+    return (ca << 24) | (cr << 16) | (cg << 8) | cb;
+}
+
+// Scale the RGB channels of a color by factor, clamping each to [0, 255]
+// and preserving the alpha channel.
+export fun color_scale(color, factor)
+{
+    let s = factor.to_f().max(0.0);
+
+    let r = (((color >> 16) & 0xFF).to_f() * s + 0.5).min(255.0).floor();
+    let g = (((color >> 8) & 0xFF).to_f() * s + 0.5).min(255.0).floor();
+    let b = ((color & 0xFF).to_f() * s + 0.5).min(255.0).floor();
+
+    return (color & 0xFF_00_00_00) | (r << 16) | (g << 8) | b;
+}
+
 // Convert HSV to an opaque RGB color. Hue h is in degrees (wrapped to
 // [0, 360)), and saturation s and value v are in [0, 1].
 export fun hsv_to_rgb(h, s, v)
@@ -285,20 +313,78 @@ export class Image
         return out;
     }
 
-    // Bresenham's algorithm
-    draw_line(self, x0, y0, x1, y1, color) {
-        let sx = (x0 < x1 ? 1 : -1);
-        let sy = (y0 < y1 ? 1 : -1);
-        let dx = (x1 - x0).abs();
-        let dy = (y1 - y0).abs();
+    // Draw a line segment using Bresenham's algorithm, clipped to the image
+    draw_line(self, x0, y0, x1, y1, color)
+    {
+        if (self.width <= 0 || self.height <= 0) {
+            return;
+        }
+
+        let max_x = self.width - 1;
+        let max_y = self.height - 1;
+
+        let var cx0 = x0;
+        let var cy0 = y0;
+        let var cx1 = x1;
+        let var cy1 = y1;
+
+        // Fast path when both endpoints are inside the image. Otherwise clip
+        // the segment against [0, max_x] x [0, max_y] using slab intersection
+        // so off-screen endpoints neither error nor wrap across rows.
+        if (x0 < 0 || x0 > max_x || y0 < 0 || y0 > max_y ||
+            x1 < 0 || x1 > max_x || y1 < 0 || y1 > max_y)
+        {
+            let var t0 = 0.0;
+            let var t1 = 1.0;
+            let dxf = (x1 - x0).to_f();
+            let dyf = (y1 - y0).to_f();
+
+            // Intersect with the horizontal bounds [0, max_x]
+            if (dxf == 0.0) {
+                if (x0 < 0 || x0 > max_x) return;
+            } else {
+                let r0 = (-x0).to_f() / dxf;
+                let r1 = (max_x - x0).to_f() / dxf;
+                t0 = t0.max(r0.min(r1));
+                t1 = t1.min(r0.max(r1));
+                if (t0 > t1) return;
+            }
+
+            // Intersect with the vertical bounds [0, max_y]
+            if (dyf == 0.0) {
+                if (y0 < 0 || y0 > max_y) return;
+            } else {
+                let r0 = (-y0).to_f() / dyf;
+                let r1 = (max_y - y0).to_f() / dyf;
+                t0 = t0.max(r0.min(r1));
+                t1 = t1.min(r0.max(r1));
+                if (t0 > t1) return;
+            }
+
+            if (t0 > 0.0) {
+                cx0 = (x0.to_f() + t0 * dxf + 0.5).floor().clip(0, max_x);
+                cy0 = (y0.to_f() + t0 * dyf + 0.5).floor().clip(0, max_y);
+            }
+            if (t1 < 1.0) {
+                cx1 = (x0.to_f() + t1 * dxf + 0.5).floor().clip(0, max_x);
+                cy1 = (y0.to_f() + t1 * dyf + 0.5).floor().clip(0, max_y);
+            }
+        }
+
+        let sx = (cx1 - cx0).sign();
+        let sy = (cy1 - cy0).sign();
+        let dx = (cx1 - cx0).abs();
+        let dy = (cy1 - cy0).abs();
 
         let var err = dx - dy;
-        let var x = x0;
-        let var y = y0;
+        let var x = cx0;
+        let var y = cy0;
+        let bytes = self.bytes;
+        let width = self.width;
 
         loop {
-            self.set_pixel(x, y, color);
-            if (x == x1 && y == y1) {
+            bytes.set_u32(y * width + x, color);
+            if (x == cx1 && y == cy1) {
                 return;
             }
 
