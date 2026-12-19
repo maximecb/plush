@@ -831,9 +831,10 @@ struct OpInfo
     op: BinOp,
 }
 
-/// Binary operators and their precedence level
-/// Lower numbers mean higher precedence
-/// https://en.cppreference.com/w/c/language/operator_precedence
+/// Binary operators and their precedence level.
+/// Lower numbers mean higher precedence.
+/// Follows C precedence except that bitwise &, ^, | bind tighter than
+/// comparisons (like Python/Lua), so `x & 1 == 0` parses as `(x & 1) == 0`.
 /// Note that operators that share some prefix (e.g. &, &&) must be ordered
 /// with the longer operator first.
 const BIN_OPS: [OpInfo; 18] = [
@@ -847,21 +848,21 @@ const BIN_OPS: [OpInfo; 18] = [
     OpInfo { op_str: "<<", prec: 5, op: BinOp::LShift },
     OpInfo { op_str: ">>", prec: 5, op: BinOp::RShift },
 
-    OpInfo { op_str: "<=", prec: 6, op: BinOp::Le },
-    OpInfo { op_str: "<" , prec: 6, op: BinOp::Lt },
-    OpInfo { op_str: ">=", prec: 6, op: BinOp::Ge },
-    OpInfo { op_str: ">" , prec: 6, op: BinOp::Gt },
-    OpInfo { op_str: "==", prec: 7, op: BinOp::Eq },
-    OpInfo { op_str: "!=", prec: 7, op: BinOp::Ne },
-
     // Logical AND, logical OR
-    // We place these before bitwise ops because they are longer tokens
+    // Placed before bitwise & and | because they are longer tokens
     OpInfo { op_str: "&&", prec: 11, op: BinOp::And },
     OpInfo { op_str: "||", prec: 12, op: BinOp::Or },
 
-    OpInfo { op_str: "&", prec: 8, op: BinOp::BitAnd },
-    OpInfo { op_str: "^", prec: 9, op: BinOp::BitXor },
-    OpInfo { op_str: "|", prec: 10, op: BinOp::BitOr },
+    OpInfo { op_str: "&", prec: 6, op: BinOp::BitAnd },
+    OpInfo { op_str: "^", prec: 7, op: BinOp::BitXor },
+    OpInfo { op_str: "|", prec: 8, op: BinOp::BitOr },
+
+    OpInfo { op_str: "<=", prec: 9, op: BinOp::Le },
+    OpInfo { op_str: "<" , prec: 9, op: BinOp::Lt },
+    OpInfo { op_str: ">=", prec: 9, op: BinOp::Ge },
+    OpInfo { op_str: ">" , prec: 9, op: BinOp::Gt },
+    OpInfo { op_str: "==", prec: 10, op: BinOp::Eq },
+    OpInfo { op_str: "!=", prec: 10, op: BinOp::Ne },
 ];
 
 struct AssignOpInfo
