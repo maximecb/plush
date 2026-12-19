@@ -3650,6 +3650,13 @@ mod tests
 
     #[test]
     #[should_panic(expected = "explicit panic")]
+    fn float64_sign_nan()
+    {
+        eval("return (0.0 / 0.0).sign();");
+    }
+
+    #[test]
+    #[should_panic(expected = "explicit panic")]
     fn string_parse_int_bad_radix()
     {
         eval("return '10'.parse_int(1);");

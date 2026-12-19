@@ -488,6 +488,7 @@ $println(rng.int(0, 100));
 
 -   **Int64**
     -   `abs()`: Get the absolute value of this number.
+    -   `sign()`: Returns `-1`, `0`, or `1` according to the sign of this integer.
     -   `idiv(other)`: Truncated integer division. Both operands must be integers, and the result is an integer, whereas the `/` operator yields a float. Dividing by zero is an error.
     -   `min(other)`: Returns the minimum of this number and `other`.
     -   `max(other)`: Returns the maximum of this number and `other`.
@@ -498,6 +499,7 @@ $println(rng.int(0, 100));
     -   `to_hex(digits)`: Get a zero-padded, lowercase hexadecimal string representation of this integer. Call `upper()` on the result if you want capitals.
 -   **Float64**
     -   `abs()`: Get the absolute value of this number.
+    -   `sign()`: Returns `-1`, `0`, or `1` as an integer according to the sign of this float. Rejects `NaN`.
     -   `ceil()`: Returns the smallest integer greater than or equal to the float. It's an error if the result doesn't fit in the integer range.
     -   `floor()`: Returns the largest integer less than or equal to the float. It's an error if the result doesn't fit in the integer range.
     -   `trunc()`: Truncate the float and produce an integer value. It's an error if the result doesn't fit in the integer range.

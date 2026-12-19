@@ -2351,8 +2351,8 @@ class App
         let from = self.painting;
         let dx = (cell.x - from.x).abs();
         let dy = (cell.y - from.y).abs();
-        let sx = from.x < cell.x ? 1 : -1;
-        let sy = from.y < cell.y ? 1 : -1;
+        let sx = (cell.x - from.x).sign();
+        let sy = (cell.y - from.y).sign();
         let var err = dx - dy;
 
         while (from.x != cell.x || from.y != cell.y) {

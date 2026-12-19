@@ -397,15 +397,8 @@ fun rasterize_line(v0, v1, color, image) {
     let dx = (x1 - x0).abs();
     let dy = -(y1 - y0).abs();
 
-    let var sx = 1;
-    if (x0 > x1) {
-        sx = -1;
-    }
-
-    let var sy = 1;
-    if (y0 > y1) {
-        sy = -1;
-    }
+    let sx = (x1 - x0).sign();
+    let sy = (y1 - y0).sign();
 
     let var err = dx + dy;
 

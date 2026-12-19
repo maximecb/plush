@@ -328,6 +328,7 @@ def_host_fns! {
         to_s: nil_to_s(1),
 
         abs: int64_abs(1),
+        sign: int64_sign(1),
         min: int64_min(2),
         max: int64_max(2),
         clip: int64_clip(3),
@@ -338,6 +339,7 @@ def_host_fns! {
         to_hex: int64_to_hex(2),
 
         abs: float64_abs(1),
+        sign: float64_sign(1),
         ceil: float64_ceil(1),
         floor: float64_floor(1),
         trunc: float64_trunc(1),

@@ -120,4 +120,14 @@ assert(a == 6);
 a ^= 255;
 assert(a == 249);
 
+// Sign method
+assert((0).sign() == 0);
+assert((1).sign() == 1);
+assert((42).sign() == 1);
+assert((-1).sign() == -1);
+assert((-42).sign() == -1);
+assert((1 << 62).sign() == 1);
+assert((1 << 63).sign() == -1);
+assert((0).sign() instanceof Int64);
+
 $println("all integer arithmetic tests passed");

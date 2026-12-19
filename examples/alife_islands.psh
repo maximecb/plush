@@ -1178,7 +1178,7 @@ class Island
                 if (len < RIDGE_MIN_LEN || len > max_len)
                     continue;
 
-                let step = b > a ? 1 : -1;
+                let step = (b - a).sign();
                 for (let var p = a; p != b; p = p + step) {
                     let x = horiz ? p : c;
                     let y = horiz ? c : p;

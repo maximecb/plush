@@ -41,6 +41,13 @@ pub(crate) fn int64_abs(actor: &mut Actor, v: Value) -> HostResult
     }
 }
 
+/// Return -1, 0, or 1 according to the sign of the integer
+pub(crate) fn int64_sign(_actor: &mut Actor, v: Value) -> HostResult
+{
+    let v = unwrap_i64!(v);
+    Value::fixnum(v.signum()).into()
+}
+
 pub(crate) fn int64_min(actor: &mut Actor, v: Value, other: Value) -> HostResult
 {
     let v = unwrap_i64!(v);
@@ -120,6 +127,20 @@ pub(crate) fn float64_abs(actor: &mut Actor, v: Value) -> HostResult
 {
     let v = unwrap_f64!(v);
     actor.float64(if v > 0.0 { v } else { -v }).into()
+}
+
+/// Return -1, 0, or 1 as an integer according to the sign of the float.
+/// Rejects NaN, which has no sign.
+pub(crate) fn float64_sign(_actor: &mut Actor, v: Value) -> HostResult
+{
+    let v = unwrap_f64!(v);
+
+    if v.is_nan() {
+        error!("cannot compute sign of NaN");
+    }
+
+    let s = if v > 0.0 { 1 } else if v < 0.0 { -1 } else { 0 };
+    Value::fixnum(s).into()
 }
 
 /// Convert an already rounded float into an integer value, rejecting NaN
@@ -657,6 +678,7 @@ pub fn get_method(val: Value, method_name: &str) -> Option<HostFnId>
     // has no methods at all costs one branch and no string compares
     let f = match (val.type_of(), method_name) {
         (Type::Int64, "abs") => int64_abs,
+        (Type::Int64, "sign") => int64_sign,
         (Type::Int64, "min") => int64_min,
         (Type::Int64, "max") => int64_max,
         (Type::Int64, "clip") => int64_clip,
@@ -667,6 +689,7 @@ pub fn get_method(val: Value, method_name: &str) -> Option<HostFnId>
         (Type::Int64, "to_hex") => int64_to_hex,
 
         (Type::Float64, "abs") => float64_abs,
+        (Type::Float64, "sign") => float64_sign,
         (Type::Float64, "ceil") => float64_ceil,
         (Type::Float64, "floor") => float64_floor,
         (Type::Float64, "trunc") => float64_trunc,

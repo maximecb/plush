@@ -93,8 +93,8 @@ fun draw_line(buffer, x0, y0, x1, y1, color) {
 
     let dx = (x1_i - x0_i).abs();
     let dy = (y1_i - y0_i).abs();
-    let sx = (x0_i < x1_i) ? 1 : -1;
-    let sy = (y0_i < y1_i) ? 1 : -1;
+    let sx = (x1_i - x0_i).sign();
+    let sy = (y1_i - y0_i).sign();
     let var err = dx - dy;
 
     let var x = x0_i;
