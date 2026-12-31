@@ -253,3 +253,23 @@ for (let var i = 50; i < 100; ++i)
     let v = gc_dict['key_' + i.to_s()];
     assert(v[0] == i && v[1] == i + 1);
 }
+
+// Opaque handles are valid dict keys and distinct from integers and strings
+let hdict = {};
+let me = $actor_id();
+hdict[me] = 'main_actor';
+hdict[0] = 'int_zero';
+hdict['0'] = 'str_zero';
+assert(hdict.len == 3);
+assert(hdict[me] == 'main_actor');
+assert(hdict[0] == 'int_zero');
+assert(hdict['0'] == 'str_zero');
+assert(hdict.has(me));
+let child = $actor_spawn(|| 1);
+hdict[child] = 'child_actor';
+assert(hdict[child] == 'child_actor');
+assert(hdict.len == 4);
+assert(hdict.remove(child) == 'child_actor');
+assert(!hdict.has(child));
+assert(hdict.has(me));
+$actor_join(child);

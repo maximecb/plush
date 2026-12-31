@@ -333,7 +333,7 @@ A space anywhere else (e.g. `.hex 8 9` or `.bin 100 00001`), an incomplete byte,
 
 ### Dictionaries
 
-Dictionaries are hash maps with string or integer keys, written with a JSON-like syntax. Keys in
+Dictionaries are hash maps with string, integer, or opaque handle keys, written with a JSON-like syntax. Keys in
 dictionary literals can be written as identifiers or as quoted strings:
 
 ```plush
@@ -341,7 +341,7 @@ let d = { a: 1, "b": 2 };
 ```
 
 Values can be read and written using either the dot syntax or the indexing operator. Indexing takes
-any string or integer expression as the key, which is what you need when the key is computed at run
+any string, integer, or handle expression as the key, which is what you need when the key is computed at run
 time. Assigning to a key that isn't present yet adds it to the dictionary:
 
 ```plush
@@ -354,7 +354,7 @@ d["e"] = 4;         // Same thing, with a computed key
 d[7] = 5;           // Integer key
 ```
 
-Integer keys are distinct from strings, so `d[1]` and `d["1"]` are two different entries. Other
+Integer, string, and handle keys are distinct, so `d[1]` and `d["1"]` are two different entries. Other
 types, including floats, cannot be used as keys. Since `1 == 1.0` is true, accepting floats would make
 it ambiguous which entry `d[1.0]` refers to.
 
@@ -605,31 +605,31 @@ These host functions are defined in [`src/host.rs`](/src/host.rs):
 -   `$gc_shrink_heap(size)`: Shrinks the current actor's GC heap to `size` bytes. Primarily useful for testing the collector.
 -   `$gc_collect()`: Immediately runs a garbage-collection cycle in the current actor.
 -   `$gc_mem_size()`: Returns the total committed capacity, in bytes, of the current actor's GC and incoming-message heaps.
--   `$actor_id()`: Returns the ID of the current actor.
--   `$actor_parent()`: Returns the ID of the parent actor.
+-   `$actor_id()`: Returns an opaque handle to the current actor.
+-   `$actor_parent()`: Returns an opaque handle to the parent actor, or `nil` for the main actor.
 -   `$actor_sleep(secs)`: Pauses the current actor for at least the given number of seconds, which may be fractional, e.g. `0.016`. The actual wake-up time depends on the OS scheduler.
--   `$actor_spawn(function)`: Spawns a new actor that executes the given function.
--   `$actor_join(actor_id)`: Waits for an actor to finish and returns its result.
--   `$actor_send(actor_id, message)`: Sends a message to the specified actor.
+-   `$actor_spawn(function)`: Spawns a new actor that executes the given function and returns an opaque handle to it.
+-   `$actor_join(actor)`: Waits for a child actor spawned by this actor to finish and returns its result.
+-   `$actor_send(actor, message)`: Sends a message to the specified actor.
 -   `$actor_recv()`: Receives a message from the current actor's mailbox, blocking until a message is available.
 -   `$actor_poll()`: Polls the actor's mailbox for a message, returning `nil` if empty.
--   `$window_create(width, height, title, flags)`: Creates a new window.
--   `$window_draw_frame(window_id, frame_buffer)`: Draws a frame buffer to the specified window.
--   `$window_lock_mouse(window_id, enabled)`: Locks the mouse to the window for FPS-style mouse look. The `dx` and `dy` fields of `MOUSE_MOVE` events report relative motion as floats.
--   `$audio_open_output(sample_rate, num_channels)`: Opens an audio output device with the specified sample rate and number of channels. Returns a device ID.
--   `$audio_write_samples(device_id, samples)`: Writes a `ByteArray` of `float32` audio samples to the specified audio device.
--   `$audio_open_input(sample_rate, num_channels)`: Opens an audio input device with the specified sample rate and number of channels. Returns a device ID.
--   `$audio_read_samples(device_id, num_samples, dst_ba, index)`: Reads `num_samples` of `float32` audio samples from the specified audio device into a destination `ByteArray` starting at `index`. This function blocks until enough samples are available.
--   `$net_listen(addr)`: Open a listening TCP socket bound to an address such as `"127.0.0.1:8080"`. Returns a socket id, or `nil` if the address could not be bound.
--   `$net_connect(addr)`: Connect to a remote address such as `"example.com:80"`. Returns a socket id, or `nil` if the connection failed.
--   `$net_accept(socket_id)`: Blocks until a connection arrives on a listening socket. Returns a socket id for the new connection, or `nil` if the listening socket was closed.
--   `$net_peer_addr(socket_id)`: Returns the address of the peer on a connected socket as a string, or `nil` if the socket is not a live connection.
--   `$net_local_addr(socket_id)`: Returns the address a socket is bound to as a string, or `nil` if the socket id is unknown. Bind a listener to port `0` and read this back to find the port the OS assigned.
--   `$net_read(socket_id, byte_array, start, max_len)`: Reads up to `max_len` bytes into a `ByteArray` at index `start`, blocking until data is available. Returns the number of bytes read, `0` if the read timed out (10 seconds by default), or `nil` once the connection is over.
--   `$net_write(socket_id, byte_array, start, len)`: Writes `len` bytes of a `ByteArray`, starting at index `start`, blocking until all of it has been written. Returns `len`, or `nil` if the connection is over. There are no partial writes. A write that makes no progress for 30 seconds fails and shuts the connection down.
--   `$net_shutdown_write(socket_id)`: Shuts down the writing half of a connection, giving the peer an EOF while this end can still read. Use it to end a request that the peer reads to EOF, then keep reading for the response. Writing afterwards returns `nil`.
--   `$net_close(socket_id)`: Closes a socket. Closing a listening socket cancels an actor blocked in `$net_accept()`, and closing a connection wakes one blocked in `$net_read()`. Closing an unknown or already closed socket does nothing.
--   `$net_set_timeout(socket_id, secs)`: Sets the read timeout on a connected socket, in seconds, which may be fractional, replacing the 10 second default. A timeout of `nil` makes reads block indefinitely. Zero or negative timeouts are an error.
+-   `$window_create(width, height, title, flags)`: Creates a new window and returns an opaque window handle.
+-   `$window_draw_frame(window, frame_buffer)`: Draws a frame buffer to the specified window.
+-   `$window_lock_mouse(window, enabled)`: Locks the mouse to the window for FPS-style mouse look. The `dx` and `dy` fields of `MOUSE_MOVE` events report relative motion as floats.
+-   `$audio_open_output(sample_rate, num_channels)`: Opens an audio output device with the specified sample rate and number of channels. Returns an opaque audio output handle.
+-   `$audio_write_samples(device, samples)`: Writes a `ByteArray` of `float32` audio samples to the specified audio output device.
+-   `$audio_open_input(sample_rate, num_channels)`: Opens an audio input device with the specified sample rate and number of channels. Returns an opaque audio input handle.
+-   `$audio_read_samples(device, num_samples, dst_ba, index)`: Reads `num_samples` of `float32` audio samples from the specified audio input device into a destination `ByteArray` starting at `index`. This function blocks until enough samples are available.
+-   `$net_listen(addr)`: Open a listening TCP socket bound to an address such as `"127.0.0.1:8080"`. Returns an opaque socket handle, or `nil` if the address could not be bound.
+-   `$net_connect(addr)`: Connect to a remote address such as `"example.com:80"`. Returns an opaque socket handle, or `nil` if the connection failed.
+-   `$net_accept(socket)`: Blocks until a connection arrives on a listening socket. Returns an opaque socket handle for the new connection, or `nil` if the listening socket was closed.
+-   `$net_peer_addr(socket)`: Returns the address of the peer on a connected socket as a string, or `nil` if the socket is not a live connection.
+-   `$net_local_addr(socket)`: Returns the address a socket is bound to as a string, or `nil` if the socket is closed. Bind a listener to port `0` and read this back to find the port the OS assigned.
+-   `$net_read(socket, byte_array, start, max_len)`: Reads up to `max_len` bytes into a `ByteArray` at index `start`, blocking until data is available. Returns the number of bytes read, `0` if the read timed out (10 seconds by default), or `nil` once the connection is over.
+-   `$net_write(socket, byte_array, start, len)`: Writes `len` bytes of a `ByteArray`, starting at index `start`, blocking until all of it has been written. Returns `len`, or `nil` if the connection is over. There are no partial writes. A write that makes no progress for 30 seconds fails and shuts the connection down.
+-   `$net_shutdown_write(socket)`: Shuts down the writing half of a connection, giving the peer an EOF while this end can still read. Use it to end a request that the peer reads to EOF, then keep reading for the response. Writing afterwards returns `nil`.
+-   `$net_close(socket)`: Closes a socket. Closing a listening socket cancels an actor blocked in `$net_accept()`, and closing a connection wakes one blocked in `$net_read()`. Closing an already closed socket does nothing.
+-   `$net_set_timeout(socket, secs)`: Sets the read timeout on a connected socket, in seconds, which may be fractional, replacing the 10 second default. A timeout of `nil` makes reads block indefinitely. Zero or negative timeouts are an error.
 -   `$exit(code)`: End program execution and produce the given exit code.
 
 ## Concurrency with Actors
@@ -654,8 +654,8 @@ The example above spawns a new worker actor, sends it a message, and then waits 
 ## TCP Networking
 
 The networking API is blocking, and concurrency comes from actors: a server spawns one actor per
-connection, and each actor blocks on its own socket. Sockets are identified by integer ids, which are
-plain values that can be passed to another actor cheaply.
+connection, and each actor blocks on its own socket. Sockets are opaque handle values that can be
+passed to another actor cheaply.
 
 ```plush
 fun handle_conn(sock) {
@@ -688,7 +688,7 @@ loop {
 ```
 
 Failures are reported as return values rather than as errors, because losing a connection is routine and
-an error would end the program. A socket id that is unknown or already closed behaves like a connection
+an error would end the program. A socket handle that has already been closed behaves like a connection
 that has ended, so closing a socket from one actor while another is blocked on it is safe.
 
 Throughout this API, `nil` means the operation failed or the connection is over. A `$net_read()` that

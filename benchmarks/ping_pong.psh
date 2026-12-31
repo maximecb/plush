@@ -12,17 +12,18 @@ class Counter
 }
 
 // The actor receives the object and sends it back to the main actor
-fun actor()
+fun actor(parent)
 {
     while (true)
     {
         let the_obj = $actor_recv();
         the_obj.inc();
-        $actor_send(0, the_obj);
+        $actor_send(parent, the_obj);
     }
 }
 
-let id = $actor_spawn(actor);
+let main_id = $actor_id();
+let id = $actor_spawn(|| actor(main_id));
 
 let var obj = Counter();
 

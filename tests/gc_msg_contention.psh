@@ -24,10 +24,11 @@ class Item
 
 fun sender()
 {
+    let parent = $actor_parent();
     let who = $actor_recv();
 
     for (let var i = 0; i < PER_SENDER; ++i) {
-        $actor_send(0, Item(who, i));
+        $actor_send(parent, Item(who, i));
 
         // Collect while other senders are mid-copy, so our own heap is
         // being rewritten at the same time as it is being read out of

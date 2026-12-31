@@ -6,14 +6,14 @@ fun worker() {
     assert(received_array[0] == 1);
     assert(received_array[1] == "hello");
     assert(received_array[2] == true);
-    $actor_send(0, "array_received"); // Send confirmation back to main actor
+    $actor_send($actor_parent(), "array_received"); // Send confirmation back to main actor
 
     // Receive the dictionary
     let received_dict = $actor_recv();
     assert(received_dict.a == 10);
     assert(received_dict.b == "world");
     assert(received_dict.c == false);
-    $actor_send(0, "dict_received"); // Send confirmation back to main actor
+    $actor_send($actor_parent(), "dict_received"); // Send confirmation back to main actor
 }
 
 fun main() {

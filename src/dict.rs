@@ -31,17 +31,21 @@ impl TableSlot {
 fn hash_key(key: Value) -> u64 {
     let mut hasher = FxHasher::default();
 
-    match key.to_i64() {
-        Some(i) => {
-            // Fx alone leaves keys that differ only in their high bits,
-            // such as packed fields, clustered in the low bits the index
-            // is taken from, so the high half is folded in first. Keys
-            // below 2^32 are unchanged, and keep landing in nearby slots
-            // when they are close together, which is cache friendly
-            let u = i as u64;
-            hasher.write_u64(u ^ (u >> 32));
-        }
-        None => key.as_str().hash(&mut hasher),
+    if let Some(i) = key.to_i64() {
+        // Fx alone leaves keys that differ only in their high bits,
+        // such as packed fields, clustered in the low bits the index
+        // is taken from, so the high half is folded in first. Keys
+        // below 2^32 are unchanged, and keep landing in nearby slots
+        // when they are close together, which is cache friendly
+        let u = i as u64;
+        hasher.write_u64(u ^ (u >> 32));
+    } else if key.is_handle() {
+        // Rotate the 48-bit id down into the low bits so sequential
+        // handle ids stay well distributed, then fold the kind bits in
+        let u = key.raw_bits().rotate_right(16);
+        hasher.write_u64(u ^ (u >> 32));
+    } else {
+        key.as_str().hash(&mut hasher);
     }
 
     hasher.finish()
@@ -74,16 +78,17 @@ impl Dict {
         HEADER_SIZE + Self::table_capacity(capacity) * size_of::<TableSlot>()
     }
 
-    /// Keys are strings or integers. Floats are left out because an
-    /// integer and a float can be equal, and would then need equal hashes
+    /// Keys are strings, integers, or opaque handles. Floats are left out
+    /// because an integer and a float can be equal, and would then need
+    /// equal hashes
     pub fn is_valid_key(key: Value) -> bool {
-        key.is_int64() || key.is_string()
+        key.is_int64() || key.is_string() || key.is_handle()
     }
 
     /// Error message for a value that is not a valid key. The type is
     /// named rather than the value, since 1.0 would print as 1
     pub fn invalid_key_msg(key: Value) -> String {
-        format!("dict keys must be strings or integers, got {:?}", key.type_of())
+        format!("dict keys must be strings, integers, or handles, got {:?}", key.type_of())
     }
 
     /// A key as it appears in error messages
@@ -532,16 +537,47 @@ mod tests
     #[test]
     fn valid_keys()
     {
+        use crate::value::HandleKind;
         let mut alloc = Alloc::new();
 
         assert!(Dict::is_valid_key(Value::fixnum(0)));
         assert!(Dict::is_valid_key(int_key(i64::MAX, &mut alloc)));
         assert!(Dict::is_valid_key(str_key("", &mut alloc)));
+        assert!(Dict::is_valid_key(Value::handle(HandleKind::Actor, 0)));
+        assert!(Dict::is_valid_key(Value::handle(HandleKind::Socket, 1)));
         assert!(!Dict::is_valid_key(Value::try_flonum(1.0).unwrap()));
         assert!(!Dict::is_valid_key(Value::NIL));
         assert!(!Dict::is_valid_key(Value::TRUE));
         assert!(!Dict::is_valid_key(Value::UNDEF));
         assert!(!Dict::is_valid_key(Dict::with_capacity(0, &mut alloc)));
+    }
+
+    /// Handles are distinct from integers and from handles of other kinds
+    #[test]
+    fn handle_keys()
+    {
+        use crate::value::HandleKind;
+        let mut alloc = Alloc::new();
+        let dict = Dict::with_capacity(0, &mut alloc);
+        let d = dict.as_dict();
+
+        for i in 0..100u64 {
+            d.set(Value::handle(HandleKind::Actor, i), Value::fixnum(i as i64), &mut alloc);
+            d.set(Value::handle(HandleKind::Socket, i), Value::fixnum(-(i as i64)), &mut alloc);
+            d.set(Value::fixnum(i as i64), Value::fixnum((i + 1000) as i64), &mut alloc);
+        }
+        assert_eq!(d.len(), 300);
+
+        for i in 0..100u64 {
+            assert_eq!(d.get(Value::handle(HandleKind::Actor, i)), Some(Value::fixnum(i as i64)));
+            assert_eq!(d.get(Value::handle(HandleKind::Socket, i)), Some(Value::fixnum(-(i as i64))));
+            assert_eq!(d.get(Value::fixnum(i as i64)), Some(Value::fixnum((i + 1000) as i64)));
+        }
+
+        assert_eq!(d.remove(Value::handle(HandleKind::Actor, 5)), Some(Value::fixnum(5)));
+        assert!(!d.has(Value::handle(HandleKind::Actor, 5)));
+        assert!(d.has(Value::handle(HandleKind::Socket, 5)));
+        assert!(d.has(Value::fixnum(5)));
     }
 
     /// Backward-shift deletion must keep every remaining entry in a

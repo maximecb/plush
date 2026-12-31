@@ -50,7 +50,7 @@ fun main() {
         // read has nothing to return
         let quiet = $net_connect(addr);
         assert(quiet != nil);
-        $actor_send(0, "connected");
+        $actor_send($actor_parent(), "connected");
 
         // Hold it open until the server has seen its read time out
         assert($actor_recv() == "close");
@@ -165,9 +165,9 @@ fun main() {
 
     // Closing a listening socket cancels an actor blocked in accept
     let waiter = $actor_spawn(|| {
-        $actor_send(0, "accepting");
+        $actor_send($actor_parent(), "accepting");
         assert($net_accept(server) == nil);
-        $actor_send(0, "cancelled");
+        $actor_send($actor_parent(), "cancelled");
     });
 
     assert($actor_recv() == "accepting");

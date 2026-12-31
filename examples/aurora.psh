@@ -66,7 +66,7 @@ fun rand_star(color) {
 
 // Colorize buffer points from..to
 fun colorizer(from, to) {
-    rng.seed($actor_id() + ($time_epoch() * 1000).floor());
+    rng.seed(from + ($time_epoch() * 1000).floor());
     let color_array = ByteArray.with_size(WIDTH*4*(to-from));
     let var idx = 0;
     for (let var y = from; y < to; ++y) {
@@ -82,7 +82,7 @@ fun colorizer(from, to) {
             ++idx;
         }
     }
-    $actor_send(0, [$actor_id(), color_array]);
+    $actor_send($actor_parent(), [$actor_id(), color_array]);
 }
 
 // Color pixels in parallel

@@ -490,7 +490,7 @@ pub fn verify_heap(alloc: &Alloc)
                         continue;
                     }
                     check_val(alloc, slot.key);
-                    assert!(Dict::is_valid_key(slot.key), "dict key {:?} is not a string or integer", slot.key);
+                    assert!(Dict::is_valid_key(slot.key), "dict key {:?} is not a valid key", slot.key);
                     check_val(alloc, slot.val);
                 }
             }

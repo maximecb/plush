@@ -129,7 +129,7 @@ pub fn window_create(
     *global_window = Some(window);
 
     // TODO: return unique window id
-    Value::from(0).into()
+    Value::handle(HandleKind::Window, 0).into()
 }
 
 // Needed because of the SDL2 crate's insane lifetime
@@ -148,7 +148,7 @@ pub fn window_draw_frame(
         error!("window functions should only be called from the main actor");
     }
 
-    let window_id = unwrap_u32!(window_id);
+    let window_id = unwrap_handle!(window_id, HandleKind::Window);
     let frame = unwrap_ba!(frame);
 
     if window_id != 0 {
@@ -215,7 +215,7 @@ pub fn window_lock_mouse(
         error!("window functions should only be called from the main actor");
     }
 
-    let window_id = unwrap_u32!(window_id);
+    let window_id = unwrap_handle!(window_id, HandleKind::Window);
     let enabled = unwrap_bool!(enabled);
 
     if window_id != 0 {
@@ -328,7 +328,7 @@ fn translate_event(actor: &mut Actor, event: Event) -> Option<Value>
     match event.clone() {
         Event::Quit { .. } => {
             let msg = actor.alloc_obj(UIEVENT_ID);
-            actor.set_field(msg, "window_id", Value::from(0));
+            actor.set_field(msg, "window_id", Value::handle(HandleKind::Window, 0));
             let event_type = actor.intern_str("CLOSE_WINDOW");
             actor.set_field(msg, "kind", event_type);
             Some(msg)
@@ -342,7 +342,7 @@ fn translate_event(actor: &mut Actor, event: Event) -> Option<Value>
             }
 
             let msg = actor.alloc_obj(UIEVENT_ID);
-            actor.set_field(msg, "window_id", Value::from(0));
+            actor.set_field(msg, "window_id", Value::handle(HandleKind::Window, 0));
 
             let event_type = if let Event::KeyDown { .. } = event {
                 actor.intern_str("KEY_DOWN")
@@ -365,7 +365,7 @@ fn translate_event(actor: &mut Actor, event: Event) -> Option<Value>
             }
 
             let msg = actor.alloc_obj(UIEVENT_ID);
-            actor.set_field(msg, "window_id", Value::from(0));
+            actor.set_field(msg, "window_id", Value::handle(HandleKind::Window, 0));
 
             let event_type = if let Event::MouseButtonDown { .. } = event {
                 actor.intern_str("MOUSE_DOWN")
@@ -385,7 +385,7 @@ fn translate_event(actor: &mut Actor, event: Event) -> Option<Value>
 
         Event::MouseMotion { window_id: _, x, y, xrel, yrel, .. } => {
             let msg = actor.alloc_obj(UIEVENT_ID);
-            actor.set_field(msg, "window_id", Value::from(0));
+            actor.set_field(msg, "window_id", Value::handle(HandleKind::Window, 0));
             let event_type = actor.intern_str("MOUSE_MOVE");
             actor.set_field(msg, "kind", event_type);
             actor.set_field(msg, "x", Value::from(x));
@@ -404,7 +404,7 @@ fn translate_event(actor: &mut Actor, event: Event) -> Option<Value>
 
         Event::TextInput { window_id: _, text, .. } => {
             let msg = actor.alloc_obj(UIEVENT_ID);
-            actor.set_field(msg, "window_id", Value::from(0));
+            actor.set_field(msg, "window_id", Value::handle(HandleKind::Window, 0));
             let kind = actor.intern_str("TEXT_INPUT");
             actor.set_field(msg, "kind", kind);
             let text = Str::new(&text, &mut actor.alloc);

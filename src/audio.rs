@@ -54,7 +54,7 @@ impl OutputCB
             let obj = obj_val.as_obj();
             obj.set(0, Value::fixnum(num_samples as i64));
             obj.set(1, Value::fixnum(self.num_channels as i64));
-            obj.set(2, Value::fixnum(0)); // device_id 0
+            obj.set(2, Value::handle(HandleKind::AudioOutput, 0)); // device 0
             obj_val
         };
         let size = msg_alloc.bytes_used() - bytes_before;
@@ -169,14 +169,14 @@ pub fn audio_open_output(actor: &mut Actor, sample_rate: Value, num_channels: Va
     });
 
     // For now just assume device id zero
-    Value::from(0).into()
+    Value::handle(HandleKind::AudioOutput, 0).into()
 }
 
 /// Write samples to an audio device
 /// The samples must be a ByteArray containing float32 values
 pub fn audio_write_samples(_actor: &mut Actor, device_id: Value, samples: Value) -> HostResult
 {
-    let device_id = unwrap_usize!(device_id);
+    let device_id = unwrap_handle!(device_id, HandleKind::AudioOutput);
 
     if device_id != 0 {
         error!("for now, only one audio output device is supported");
@@ -239,7 +239,7 @@ struct InputCB
 impl InputCB
 {
     /// Send an AudioData message to the parent actor
-    fn send_audio_data_message(&self, device_id: usize, num_samples: usize)
+    fn send_audio_data_message(&self, device_id: u64, num_samples: usize)
     {
         // We'll use the message allocator of the parent thread
         let alloc_rc = self.msg_alloc.upgrade();
@@ -254,7 +254,7 @@ impl InputCB
         let obj = {
             let obj_val = Object::new(AUDIO_DATA_ID, 2, &mut msg_alloc);
             let obj = obj_val.as_obj();
-            obj.set(0, Value::fixnum(device_id as i64));
+            obj.set(0, Value::handle(HandleKind::AudioInput, device_id));
             obj.set(1, Value::fixnum(num_samples as i64));
             obj_val
         };
@@ -302,8 +302,8 @@ impl AudioCallback for InputCB
         }
 
         // Send a message to the Plush actor that samples are available
-        // For now, device_id is hardcoded to 1 for input
-        self.send_audio_data_message(1, input_len);
+        // For now, device id is hardcoded to 0 for input
+        self.send_audio_data_message(0, input_len);
 
         // Notify any waiting Plush actors that samples are available
         cvar.notify_one();
@@ -373,13 +373,13 @@ pub fn audio_open_input(actor: &mut Actor, sample_rate: Value, num_channels: Val
     });
 
     // For now just assume device id zero
-    Value::from(0).into()
+    Value::handle(HandleKind::AudioInput, 0).into()
 }
 
 /// Read samples from an audio input device into an existing ByteArray
 pub fn audio_read_samples(_actor: &mut Actor, device_id: Value, num_samples: Value, dst_ba: Value, dst_idx: Value) -> HostResult
 {
-    let device_id = unwrap_usize!(device_id);
+    let device_id = unwrap_handle!(device_id, HandleKind::AudioInput);
     let num_samples_to_read = unwrap_usize!(num_samples);
     let dst_idx_f32 = unwrap_usize!(dst_idx);
     let dst_ba = unwrap_ba!(dst_ba);

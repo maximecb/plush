@@ -3163,8 +3163,8 @@ pub struct VM
     // Next actor id to assign
     next_actor_id: u64,
 
-    // Map from actor ids to thread join handles
-    threads: HashMap<u64, thread::JoinHandle<Value>>,
+    // Map from actor ids to (parent_id, thread join handle)
+    threads: HashMap<u64, (u64, thread::JoinHandle<Value>)>,
 
     // Map from actor ids to message queue endpoints
     actor_txs: HashMap<u64, ActorTx>,
@@ -3303,7 +3303,7 @@ impl VM
 
         // Store the join handles and queue endpoints on the VM
         let mut vm_ref = parent.vm.lock().unwrap();
-        vm_ref.threads.insert(actor_id, handle);
+        vm_ref.threads.insert(actor_id, (parent_id, handle));
         vm_ref.actor_txs.insert(actor_id, actor_tx);
         drop(vm_ref);
 
@@ -3311,14 +3311,20 @@ impl VM
     }
 
     // Wait for an actor to produce a result and return it.
-    pub fn join_actor(vm: &Arc<Mutex<VM>>, tid: u64) -> HostResult
+    // Only the parent actor that spawned it may join it.
+    pub fn join_actor(vm: &Arc<Mutex<VM>>, caller_id: u64, tid: u64) -> HostResult
     {
-        // Get the join handle, then release the VM lock
+        // Check ownership before removing
+        // Only the parent can join on a child actor
         let mut vm = vm.lock().unwrap();
-        let handle = match vm.threads.remove(&tid) {
-            Some(handle) => handle,
+        match vm.threads.get(&tid) {
+            Some(&(parent_id, _)) if parent_id != caller_id => {
+                error!("only the parent actor can join actor {}", tid);
+            }
             None => error!("no actor with id {} to join, or it was already joined", tid),
-        };
+            _ => {}
+        }
+        let (_, handle) = vm.threads.remove(&tid).unwrap();
         vm.actor_txs.remove(&tid);
         drop(vm);
 
@@ -3663,13 +3669,50 @@ mod tests
     #[test]
     fn host_call()
     {
-        eval_eq("return $actor_id();", Value::fixnum(0));
+        eval_eq("return $actor_id();", Value::handle(HandleKind::Actor, 0));
         eval_eq("return $actor_parent();", Value::NIL);
         eval("return $print('hi');");
         eval("return $time_epoch();");
         eval("return $time_monotonic();");
         eval("return $actor_sleep(0.001);");
         eval("return $actor_sleep(0);");
+    }
+
+    #[test]
+    fn actor_join_parent_only()
+    {
+        // A sibling cannot join another actor's child, and the failed join
+        // must leave the real parent able to join it
+        eval_eq(
+            concat!(
+                "let a = $actor_spawn(|| { $actor_recv(); return 42; });",
+                "let b = $actor_spawn(|| {",
+                "    let var failed = false;",
+                "    try { $actor_join(a); } catch (e) { failed = true; }",
+                "    return failed;",
+                "});",
+                "assert($actor_join(b) == true);",
+                "$actor_send(a, 'go');",
+                "return $actor_join(a);",
+            ),
+            Value::fixnum(42)
+        );
+
+        // A child cannot join its own parent
+        eval_eq(
+            concat!(
+                "let mid = $actor_spawn(|| {",
+                "    let child = $actor_spawn(|| {",
+                "        let var failed = false;",
+                "        try { $actor_join($actor_parent()); } catch (e) { failed = true; }",
+                "        return failed;",
+                "    });",
+                "    return $actor_join(child);",
+                "});",
+                "return $actor_join(mid);",
+            ),
+            Value::TRUE
+        );
     }
 
     #[test]
@@ -3688,9 +3731,23 @@ mod tests
 
     #[test]
     #[should_panic(expected = "explicit panic")]
-    fn actor_join_unknown_id()
+    fn actor_join_rejects_int()
     {
         eval("$actor_join(12345);");
+    }
+
+    #[test]
+    #[should_panic(expected = "explicit panic")]
+    fn actor_send_rejects_int()
+    {
+        eval("$actor_send(0, 'hi');");
+    }
+
+    #[test]
+    #[should_panic(expected = "explicit panic")]
+    fn net_close_rejects_actor_handle()
+    {
+        eval("$net_close($actor_id());");
     }
 
     #[test]

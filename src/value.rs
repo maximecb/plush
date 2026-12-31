@@ -7,7 +7,7 @@
 //!   x00         fixnum, 62-bit signed integer, stored as n << 2
 //!   001         pointer compared by identity: Object Array ByteArray Dict Closure Cell
 //!   011         pointer compared by value:    Str Int64 Float64
-//!   101         immediate: nil true false undef Fun Class HostFn
+//!   101         immediate: nil true false undef Fun Class HostFn Handle
 //!   x10         flonum (see below)
 //!   111         reserved
 //! ```
@@ -111,6 +111,51 @@ const BOOL_BIT: u64 = 0x08;
 /// Marks a failed call rather than a language-level value, see `Value::ERR`
 const IMM_ERR: u64 = 0x3D;
 
+/// Opaque host resource handle: low byte is `IMM_HANDLE`, bits 15..8 hold
+/// `HandleKind`, and bits 63..16 hold a 48-bit resource id
+const IMM_HANDLE: u64 = 0x45;
+const HANDLE_KIND_SHIFT: u32 = 8;
+const HANDLE_ID_SHIFT: u32 = 16;
+
+/// Kind of host resource an opaque handle value refers to
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum HandleKind
+{
+    Actor = 0,
+    Socket = 1,
+    Window = 2,
+    AudioOutput = 3,
+    AudioInput = 4,
+}
+
+impl HandleKind
+{
+    #[inline(always)]
+    fn from_u8(v: u8) -> HandleKind
+    {
+        match v {
+            0 => HandleKind::Actor,
+            1 => HandleKind::Socket,
+            2 => HandleKind::Window,
+            3 => HandleKind::AudioOutput,
+            4 => HandleKind::AudioInput,
+            _ => panic!("invalid handle kind {}", v),
+        }
+    }
+
+    pub fn name(self) -> &'static str
+    {
+        match self {
+            HandleKind::Actor => "actor",
+            HandleKind::Socket => "socket",
+            HandleKind::Window => "window",
+            HandleKind::AudioOutput => "audio output",
+            HandleKind::AudioInput => "audio input",
+        }
+    }
+}
+
 /// Flonum encoding constants, see the module docs
 const FLONUM_BIAS: u64 = 0x6810_0000_0000_0000;
 const FLONUM_ROT: u32 = 4;
@@ -136,6 +181,7 @@ pub enum Type
     Fun,
     Class,
     HostFn,
+    Handle,
 }
 
 #[derive(Copy, Clone)]
@@ -177,6 +223,9 @@ impl Value
     /// Largest and smallest integers representable without boxing
     pub const FIXNUM_MAX: i64 = (1 << 61) - 1;
     pub const FIXNUM_MIN: i64 = -(1 << 61);
+
+    /// Largest id an immediate handle can carry (48 bits)
+    pub const HANDLE_ID_MAX: u64 = (1 << 48) - 1;
 
     #[inline(always)]
     pub const fn from_raw_bits(bits: u64) -> Value
@@ -369,6 +418,46 @@ impl Value
     pub fn to_host_fn(self) -> Option<&'static HostFn>
     {
         if self.is_host_fn() { Some(self.as_host_fn()) } else { None }
+    }
+
+    // Opaque resource handles
+
+    #[inline(always)]
+    pub fn handle(kind: HandleKind, id: u64) -> Value
+    {
+        assert!(id <= Value::HANDLE_ID_MAX, "handle id {} overflows 48 bits", id);
+        Value(IMM_HANDLE | ((kind as u64) << HANDLE_KIND_SHIFT) | (id << HANDLE_ID_SHIFT))
+    }
+
+    #[inline(always)]
+    pub fn is_handle(self) -> bool
+    {
+        self.0 as u8 as u64 == IMM_HANDLE
+    }
+
+    #[inline(always)]
+    pub fn handle_kind(self) -> HandleKind
+    {
+        debug_assert!(self.is_handle());
+        HandleKind::from_u8((self.0 >> HANDLE_KIND_SHIFT) as u8)
+    }
+
+    #[inline(always)]
+    pub fn handle_id(self) -> u64
+    {
+        debug_assert!(self.is_handle());
+        self.0 >> HANDLE_ID_SHIFT
+    }
+
+    #[inline(always)]
+    pub fn to_handle_id(self, kind: HandleKind) -> Option<u64>
+    {
+        let expected_tag = IMM_HANDLE as u16 | ((kind as u16) << HANDLE_KIND_SHIFT);
+        if self.0 as u16 == expected_tag {
+            Some(self.0 >> HANDLE_ID_SHIFT)
+        } else {
+            None
+        }
     }
 
     // Heap pointers
@@ -675,9 +764,6 @@ impl Value
     pub fn to_u32(self) -> Option<u32> { self.to_i64().and_then(|v| u32::try_from(v).ok()) }
 
     #[inline(always)]
-    pub fn to_u64(self) -> Option<u64> { self.to_i64().and_then(|v| u64::try_from(v).ok()) }
-
-    #[inline(always)]
     pub fn to_usize(self) -> Option<usize> { self.to_i64().and_then(|v| usize::try_from(v).ok()) }
 
     /// Language-level type, for cold paths. Hot paths should test the
@@ -708,6 +794,7 @@ impl Value
                 IMM_FUN => Type::Fun,
                 IMM_CLASS => Type::Class,
                 IMM_HOSTFN => Type::HostFn,
+                IMM_HANDLE => Type::Handle,
                 _ => panic!("invalid immediate {:#x}", self.0),
             },
 
@@ -838,6 +925,7 @@ impl fmt::Debug for Value
             Type::Fun => write!(f, "Fun({:?})", self.as_fun()),
             Type::Class => write!(f, "Class({:?})", self.as_class()),
             Type::HostFn => write!(f, "HostFn({})", self.as_host_fn().name),
+            Type::Handle => write!(f, "{:?}({})", self.handle_kind(), self.handle_id()),
             t => write!(f, "{:?}({:p})", t, self.heap_ptr()),
         }
     }
@@ -905,11 +993,6 @@ macro_rules! unwrap_u32 {
     ($val: expr) => { $crate::value::unwrap_val!(to_u32, "u32-sized integer", $val, "") };
 }
 
-macro_rules! unwrap_u64 {
-    ($val: expr, $req: literal) => { $crate::value::unwrap_val!(to_u64, "non-negative integer", $val, $req) };
-    ($val: expr) => { $crate::value::unwrap_val!(to_u64, "non-negative integer", $val, "") };
-}
-
 macro_rules! unwrap_usize {
     ($val: expr, $req: literal) => { $crate::value::unwrap_val!(to_usize, "non-negative integer", $val, $req) };
     ($val: expr) => { $crate::value::unwrap_val!(to_usize, "non-negative integer", $val, "") };
@@ -959,10 +1042,19 @@ macro_rules! unwrap_fun {
     ($val: expr) => { $crate::value::unwrap_val!(to_fun, "function", $val, "") };
 }
 
+macro_rules! unwrap_handle {
+    ($val: expr, $kind: expr) => {
+        match $val.to_handle_id($kind) {
+            Some(id) => id,
+            None => error!("expected {} handle but got {:?}", $kind.name(), $val)
+        }
+    };
+}
+
 #[allow(unused_imports)]
 pub(crate) use {
     unwrap_arr, unwrap_ba, unwrap_bool, unwrap_clos, unwrap_dict, unwrap_f64, unwrap_fun,
-    unwrap_i32, unwrap_i64, unwrap_obj, unwrap_str, unwrap_u32, unwrap_u64, unwrap_u8,
+    unwrap_handle, unwrap_i32, unwrap_i64, unwrap_obj, unwrap_str, unwrap_u32, unwrap_u8,
     unwrap_usize,
 };
 
@@ -1099,6 +1191,36 @@ mod tests
 
         assert_eq!(Value::fun(FunId::from(9usize)), Value::fun(FunId::from(9usize)));
         assert_ne!(Value::fun(FunId::from(9usize)), Value::class(ClassId::from(9usize)));
+    }
+
+    #[test]
+    fn handles()
+    {
+        let kinds = [
+            HandleKind::Actor,
+            HandleKind::Socket,
+            HandleKind::Window,
+            HandleKind::AudioOutput,
+            HandleKind::AudioInput,
+        ];
+
+        for &kind in &kinds {
+            for id in [0, 1, 42, (1u64 << 32) + 7, Value::HANDLE_ID_MAX] {
+                let h = Value::handle(kind, id);
+                assert!(h.is_handle() && !h.is_heap() && !h.is_num());
+                assert_eq!(h.type_of(), Type::Handle);
+                assert_eq!(h.handle_kind(), kind);
+                assert_eq!(h.handle_id(), id);
+                assert_eq!(h.to_handle_id(kind), Some(id));
+                assert_eq!(h, Value::handle(kind, id));
+                assert_ne!(h, Value::fixnum(id as i64 & Value::FIXNUM_MAX));
+            }
+        }
+
+        // Different kinds with the same id are distinct
+        assert_ne!(Value::handle(HandleKind::Actor, 0), Value::handle(HandleKind::Window, 0));
+        assert_ne!(Value::handle(HandleKind::AudioOutput, 0), Value::handle(HandleKind::AudioInput, 0));
+        assert_eq!(Value::handle(HandleKind::Actor, 0).to_handle_id(HandleKind::Socket), None);
     }
 
     #[test]

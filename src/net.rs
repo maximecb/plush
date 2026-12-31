@@ -1,8 +1,9 @@
 // Simple blocking TCP networking API.
 //
-// Each open socket is identified by a small integer socket id. Sockets are
-// either listeners, created by net_listen and consumed by net_accept, or
-// streams, created by net_accept/net_connect and used by net_read/net_write.
+// Each open socket is identified by an opaque socket handle backed by a
+// monotonic id. Sockets are either listeners, created by net_listen and
+// consumed by net_accept, or streams, created by net_accept/net_connect and
+// used by net_read/net_write.
 //
 // The API is blocking: net_accept waits for a connection and net_read waits
 // for data. Programs handle multiple connections by spawning one actor per
@@ -12,11 +13,10 @@
 // blocked on a dead or unresponsive peer always wakes up.
 //
 // Errors are reported through return values, since a host error would kill
-// the program and a lost connection is routine. A socket id that is unknown
-// or already closed is treated as a connection that is over rather than as a
+// the program and a lost connection is routine. A socket handle that is
+// already closed is treated as a connection that is over rather than as a
 // mistake: closing a socket from another actor while one is blocked on it is
-// a normal pattern, not a bug. Ids are unsigned, so a negative one is a type
-// error and does end the program.
+// a normal pattern, not a bug. Passing a non-socket value is a type error.
 
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -291,9 +291,9 @@ fn addr_str(actor: &mut Actor, addr: Option<String>) -> HostResult
 }
 
 /// Open a listening socket bound to the given address, e.g. "127.0.0.1:8080".
-/// Returns a socket id, or nil if the address could not be bound
+/// Returns a socket handle, or nil if the address could not be bound
 /// $net_listen(addr)
-pub fn net_listen(actor: &mut Actor, addr: Value) -> HostResult
+pub fn net_listen(_actor: &mut Actor, addr: Value) -> HostResult
 {
     let addr = unwrap_str!(addr);
 
@@ -320,14 +320,14 @@ pub fn net_listen(actor: &mut Actor, addr: Value) -> HostResult
         local_addr,
     });
 
-    actor.int64(id as i64).into()
+    Value::handle(HandleKind::Socket, id).into()
 }
 
 /// Connect to a remote address, e.g. "example.com:80".
-/// Returns a socket id, or nil if the connection could not be established
+/// Returns a socket handle, or nil if the connection could not be established
 /// within CONNECT_TIMEOUT
 /// $net_connect(addr)
-pub fn net_connect(actor: &mut Actor, addr: Value) -> HostResult
+pub fn net_connect(_actor: &mut Actor, addr: Value) -> HostResult
 {
     let addr = unwrap_str!(addr);
 
@@ -374,16 +374,16 @@ pub fn net_connect(actor: &mut Actor, addr: Value) -> HostResult
 
     let id = add_socket(Socket::from_stream(stream, peer_addr, local_addr));
 
-    actor.int64(id as i64).into()
+    Value::handle(HandleKind::Socket, id).into()
 }
 
 /// Block until a connection arrives on a listening socket.
-/// Returns a socket id for the new connection, or nil if the listening
+/// Returns a socket handle for the new connection, or nil if the listening
 /// socket was closed or the accept failed
-/// $net_accept(socket_id)
-pub fn net_accept(actor: &mut Actor, socket_id: Value) -> HostResult
+/// $net_accept(socket)
+pub fn net_accept(_actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let listen_id = unwrap_u64!(socket_id);
+    let listen_id = unwrap_handle!(socket_id, HandleKind::Socket);
 
     let listener = match get_listener(listen_id) {
         Some(listener) => listener,
@@ -422,15 +422,15 @@ pub fn net_accept(actor: &mut Actor, socket_id: Value) -> HostResult
 
     let id = add_socket(Socket::from_stream(stream, peer_addr.to_string(), local_addr));
 
-    actor.int64(id as i64).into()
+    Value::handle(HandleKind::Socket, id).into()
 }
 
 /// Get the address of the peer on a connected socket, as a string.
-/// Returns nil if the socket id is not a live connection
-/// $net_peer_addr(socket_id)
+/// Returns nil if the socket is not a live connection
+/// $net_peer_addr(socket)
 pub fn net_peer_addr(actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let socket_id = unwrap_u64!(socket_id);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
 
     let addr = {
         let state = net_state().lock().unwrap();
@@ -445,11 +445,11 @@ pub fn net_peer_addr(actor: &mut Actor, socket_id: Value) -> HostResult
 
 /// Get the local address a socket is bound to, as a string. Binding a
 /// listener to port 0 and then asking for this reports the port assigned
-/// by the OS. Returns nil if the socket id is unknown
-/// $net_local_addr(socket_id)
+/// by the OS. Returns nil if the socket is closed
+/// $net_local_addr(socket)
 pub fn net_local_addr(actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let socket_id = unwrap_u64!(socket_id);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
 
     let addr = {
         let state = net_state().lock().unwrap();
@@ -467,10 +467,10 @@ pub fn net_local_addr(actor: &mut Actor, socket_id: Value) -> HostResult
 /// blocking until data is available or the read timeout elapses. Returns the
 /// number of bytes read, 0 if the read timed out, or nil once the connection
 /// is over
-/// $net_read(socket_id, byte_array, start, max_len)
+/// $net_read(socket, byte_array, start, max_len)
 pub fn net_read(actor: &mut Actor, socket_id: Value, buf: Value, start: Value, max_len: Value) -> HostResult
 {
-    let socket_id = unwrap_u64!(socket_id);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
     let buf = unwrap_ba!(buf);
     let start = unwrap_usize!(start);
     let max_len = unwrap_usize!(max_len);
@@ -523,7 +523,7 @@ pub fn net_read(actor: &mut Actor, socket_id: Value, buf: Value, start: Value, m
 /// $net_write(socket_id, byte_array, start, len)
 pub fn net_write(actor: &mut Actor, socket_id: Value, buf: Value, start: Value, len: Value) -> HostResult
 {
-    let socket_id = unwrap_u64!(socket_id);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
     let buf = unwrap_ba!(buf);
     let start = unwrap_usize!(start);
     let len = unwrap_usize!(len);
@@ -569,7 +569,7 @@ pub fn net_write(actor: &mut Actor, socket_id: Value, buf: Value, start: Value, 
 /// $net_shutdown_write(socket_id)
 pub fn net_shutdown_write(_actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let socket_id = unwrap_u64!(socket_id);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
 
     let stream = match get_stream(socket_id) {
         Some(stream) => stream,
@@ -584,11 +584,11 @@ pub fn net_shutdown_write(_actor: &mut Actor, socket_id: Value) -> HostResult
 
 /// Close a socket. Closing a listening socket cancels an actor blocked in
 /// net_accept, and closing a connection wakes one blocked in net_read.
-/// Closing an unknown or already closed socket does nothing
-/// $net_close(socket_id)
+/// Closing an already closed socket does nothing
+/// $net_close(socket)
 pub fn net_close(_actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let socket_id = unwrap_u64!(socket_id);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
     let socket = net_state().lock().unwrap().sockets.remove(&socket_id);
 
     // Shut the stream down after releasing the table lock, so that an actor
@@ -600,13 +600,13 @@ pub fn net_close(_actor: &mut Actor, socket_id: Value) -> HostResult
     Value::NIL.into()
 }
 
-/// Set the read timeout on a connected socket, in milliseconds, replacing
-/// the READ_TIMEOUT default. A timeout of 0 clears it, making subsequent
+/// Set the read timeout on a connected socket, in seconds, replacing the
+/// READ_TIMEOUT default. A timeout of nil clears it, making subsequent
 /// reads block indefinitely. The write timeout is not affected
-/// $net_set_timeout(socket_id, timeout_ms)
+/// $net_set_timeout(socket, secs)
 pub fn net_set_timeout(_actor: &mut Actor, socket_id: Value, secs: Value) -> HostResult
 {
-    let socket_id = unwrap_u64!(socket_id);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
 
     // Nil means no timeout. Zero is rejected rather than meaning the same,
     // since a computed timeout that reaches 0 should not block forever.

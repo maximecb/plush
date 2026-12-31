@@ -25,7 +25,7 @@ fun f()
             g = g + msg.amount;
 
         if (msg instanceof Get)
-            $actor_send(0, g);
+            $actor_send($actor_parent(), g);
     }
 }
 

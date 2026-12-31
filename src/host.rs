@@ -980,17 +980,17 @@ fn gc_mem_size(actor: &mut Actor) -> HostResult
     actor.int64(mem_size as i64).into()
 }
 
-/// Get the id of the current actor
+/// Get the handle of the current actor
 fn actor_id(actor: &mut Actor) -> HostResult
 {
-    actor.int64(actor.actor_id as i64).into()
+    Value::handle(HandleKind::Actor, actor.actor_id).into()
 }
 
-/// Get the id of the parent actor
+/// Get the handle of the parent actor, or nil for the main actor
 fn actor_parent(actor: &mut Actor) -> HostResult
 {
     let parent = match actor.parent_id {
-        Some(actor_id) => actor.int64(actor_id as i64),
+        Some(actor_id) => Value::handle(HandleKind::Actor, actor_id),
         None => Value::NIL,
     };
 
@@ -1035,21 +1035,21 @@ fn actor_spawn(actor: &mut Actor, fun: Value) -> HostResult
     }
 
     let actor_id = VM::new_actor(actor, fun, vec![]);
-    actor.int64(actor_id as i64).into()
+    Value::handle(HandleKind::Actor, actor_id).into()
 }
 
 /// Wait for a thread to terminate, produce the return value
 fn actor_join(actor: &mut Actor, actor_id: Value) -> HostResult
 {
-    let id = unwrap_u64!(actor_id);
-    VM::join_actor(&actor.vm, id)
+    let id = unwrap_handle!(actor_id, HandleKind::Actor);
+    VM::join_actor(&actor.vm, actor.actor_id, id)
 }
 
 /// Send a message to an actor
 /// This will return false in case of failure
 fn actor_send(actor: &mut Actor, actor_id: Value, msg: Value) -> HostResult
 {
-    let actor_id = unwrap_u64!(actor_id);
+    let actor_id = unwrap_handle!(actor_id, HandleKind::Actor);
     let res = actor.send(actor_id, msg);
 
     Value::bool_val(res.is_ok()).into()
