@@ -1,28 +1,33 @@
-Commenting:
-- Comments should start with an uppercase letter, e.g.
-  // This is a comment
-- Try to write a short explanatory comment describing the
-  purpose of every function or method above it, except for trivial
-  methods such as accessors
+Default to short and concise responses.
 
-Code style:
-- Try to read code in a style that will be pleasant for humans to read
-- Separate function and method declarations with one line of whitespace
-- Separate parts of a function that are logically distinct using one line
-  of whitespace
-- Declare at most one variable per line of code
-- Separate operators using one space, e.g.
-  let a = 1;
-  a = b + c;
-- Add comments to explain things that would not be immediately clear to humans
-- Place a short comment above every nontrivial loop or block of logic to explain
-  what it does
+Commenting:
+- Every struct should have at least a one-line comment explaining what it's used for
+
+Rust code:
+- Try to avoid lifetime parameters on structs as they tend to proliferate everywhere
+- Keep all `use` declarations grouped together in one contiguous block at the
+  beginning of the file, with no blank lines separating `std::`, external
+  crate, and `crate::` imports
+
+Naming:
+- Struct/class names containing acronyms should have the acronym letters
+  capitalized. E.g. GCRoot, not GcRoot.
 
 Benchmarking:
-- Make sure to benchmark a release build
-- If creating a new benchmark, make sure that it takes at least one second to execute
-- Write a script that performs interleaved runs and use the median result for
-  each configuration to mitigate the impact of thermal noise.
+- Performed interleaved runs and use the median for each configuration
+  to mitigate the impact of thermal noise.
 
-When making file edits of any kind, prefer using tools rather than running
-shell commands, as shell commands hide the file edits from the user.
+Testing:
+- Avoid long inline test fixtures in Rust source files; prefer adding
+  or extending files under `tests/` (which are automatically discovered
+  and run by `cargo test`).
+
+Licensing:
+- Avoid copying copyrighted code or data from online or offline sources
+- Copying code or data which is classified as public domain, CC0 or unlicense is fine
+- The implementation of Plush and its libraries is under an Apache 2.0 license
+- The code and data found under `examples/` is under CC0 1.0
+
+If you give me a sample command to run a program with plush, use
+`cargo run --release <program_name>` rather than `plush` in the command so
+that I can test it with the current version of Plush from this repository.
