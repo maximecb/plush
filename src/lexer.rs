@@ -163,13 +163,8 @@ impl fmt::Display for ParseError
     }
 }
 
-/// Check if a character can be the start of an identifier
-pub fn is_ident_start(ch: char) -> bool
-{
-    ch.is_ascii_alphabetic() || ch == '_'
-}
-
 /// Check if a character can be part of an identifier
+#[inline(always)]
 pub fn is_ident_ch(ch: char) -> bool
 {
     ch.is_ascii_alphanumeric() || ch == '_'
@@ -203,9 +198,26 @@ pub fn is_reserved(ident: &str) -> bool
 /// can make code look different from how it runs (CVE-2021-42574)
 fn check_chars(src: &[u8]) -> Result<(), (usize, String)>
 {
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const SUB_20: u64 = 0x2020_2020_2020_2020;
+    const ADD_01: u64 = 0x0101_0101_0101_0101;
+
     let mut idx = 0;
 
     while idx < src.len() {
+        // Fast path: check 8 printable ASCII bytes (0x20..=0x7E) at a time
+        while idx + 8 <= src.len() {
+            let w = u64::from_ne_bytes(src[idx..idx + 8].try_into().unwrap());
+            if ((w | w.wrapping_sub(SUB_20) | w.wrapping_add(ADD_01)) & HI) != 0 {
+                break;
+            }
+            idx += 8;
+        }
+
+        if idx >= src.len() {
+            break;
+        }
+
         let b = src[idx];
 
         // Fast path for printable ASCII
@@ -298,6 +310,13 @@ pub struct Lexer
     pub col_no: u32,
 }
 
+/// Result of scanning a decimal numeric literal
+pub enum NumLit
+{
+    Int64(i64),
+    Float64(f64),
+}
+
 impl Lexer
 {
     pub fn from_file(file_name: &str) -> Result<Self, ParseError>
@@ -312,25 +331,34 @@ impl Lexer
             }
         };
 
-        Self::new(&data, file_name)
+        Self::from_string(data, file_name)
     }
 
     pub fn new(input_str: &str, src_name: &str) -> Result<Self, ParseError>
     {
+        // Skip a byte order mark before copying
+        let input_str = input_str.strip_prefix('\u{FEFF}').unwrap_or(input_str);
+        Self::from_string(input_str.to_owned(), src_name)
+    }
+
+    /// Build a lexer taking ownership of `input`, avoiding an extra full-file copy
+    pub fn from_string(input: String, src_name: &str) -> Result<Self, ParseError>
+    {
         let file_id = get_file_id(src_name);
 
         // Skip a byte order mark, which some editors on Windows write
-        let input_str = input_str.strip_prefix('\u{FEFF}').unwrap_or(input_str);
+        let start_idx = if input.starts_with('\u{FEFF}') { 3 } else { 0 };
 
         let mut lexer = Self {
-            input: input_str.to_owned(),
+            input,
             file_id,
-            idx: 0,
+            idx: start_idx,
             line_no: 1,
             col_no: 1
         };
 
-        if let Err((err_idx, msg)) = check_chars(lexer.input.as_bytes()) {
+        if let Err((err_rel, msg)) = check_chars(&lexer.input.as_bytes()[start_idx..]) {
+            let err_idx = start_idx + err_rel;
             // Advance to the error to report its position
             while lexer.idx < err_idx {
                 lexer.eat_ch();
@@ -346,26 +374,29 @@ impl Lexer
         name_from_id(self.file_id)
     }
 
+    #[inline(always)]
     pub fn get_pos(&self) -> SrcPos
     {
         SrcPos::new(self.file_id, self.line_no, self.col_no)
     }
 
-
     /// Test if the end of the input has been reached
+    #[inline(always)]
     pub fn eof(&self) -> bool
     {
-        return self.idx >= self.input.len();
+        self.idx >= self.input.len()
     }
 
     /// Peek at a byte from the input, as a char. A non-ASCII byte gives a
     /// non-ASCII char, which never matches anything outside of strings
+    #[inline(always)]
     pub fn peek_ch(&self) -> char
     {
         self.peek_ch_at(0)
     }
 
     /// Peek at a byte further ahead in the input, as a char
+    #[inline(always)]
     pub fn peek_ch_at(&self, offset: usize) -> char
     {
         match self.input.as_bytes().get(self.idx + offset) {
@@ -374,7 +405,16 @@ impl Lexer
         }
     }
 
+    /// Advance past `n` single-line ASCII bytes (no newlines or multi-byte UTF-8)
+    #[inline(always)]
+    pub(crate) fn advance_ascii(&mut self, n: usize)
+    {
+        self.idx += n;
+        self.col_no += n as u32;
+    }
+
     /// Consume a byte from the input, returned as a char
+    #[inline(always)]
     pub fn eat_ch(&mut self) -> char
     {
         let ch = self.peek_ch();
@@ -393,10 +433,11 @@ impl Lexer
             self.col_no += 1;
         }
 
-        return ch;
+        ch
     }
 
     /// Match a single character in the input, no preceding whitespace allowed
+    #[inline(always)]
     pub fn match_char(&mut self, ch: char) -> bool
     {
         if self.peek_ch() == ch {
@@ -404,10 +445,11 @@ impl Lexer
             return true;
         }
 
-        return false;
+        false
     }
 
     /// Peek for a sequence of characters
+    #[inline(always)]
     pub fn peek_chars(&mut self, chars: &[char]) -> bool
     {
         let end_pos = self.idx + chars.len();
@@ -424,145 +466,218 @@ impl Lexer
             }
         }
 
-        return true;
+        true
     }
 
     /// Match characters in the input, no preceding whitespace allowed
+    #[inline(always)]
     pub fn match_chars(&mut self, chars: &[char]) -> bool
     {
         if !self.peek_chars(chars) {
             return false;
         }
 
-        // Consume the matched characters
-        for _ in 0..chars.len() {
-            self.eat_ch();
-        }
-
-        return true;
+        debug_assert!(chars.iter().all(|&c| c.is_ascii() && c != '\n'));
+        self.advance_ascii(chars.len());
+        true
     }
 
     /// Peek for a string
+    #[inline(always)]
     pub fn peek_str(&self, s: &str) -> bool
     {
-        // An inline loop is faster than starts_with, which calls memcmp
+        // An inline loop avoids calling memcmp for short tokens
         let input = self.input.as_bytes();
-        let mut idx = self.idx;
+        let s = s.as_bytes();
+        let end = self.idx + s.len();
 
-        for b in s.bytes() {
-            if idx >= input.len() || input[idx] != b {
-                return false;
-            }
-
-            idx += 1;
+        if end > input.len() {
+            return false;
         }
 
-        return true;
+        for i in 0..s.len() {
+            if input[self.idx + i] != s[i] {
+                return false;
+            }
+        }
+
+        true
     }
 
     /// Consume characters until the end of a single-line comment
     pub fn eat_comment(&mut self)
     {
-        loop
-        {
-            // If we are at the end of the input, stop
-            if self.eof() || self.eat_ch() == '\n' {
-                break;
+        let bytes = self.input.as_bytes();
+        let start = self.idx;
+        let mut i = start;
+
+        while i < bytes.len() {
+            if bytes[i] == b'\n' {
+                self.idx = i + 1;
+                self.line_no += 1;
+                self.col_no = 1;
+                return;
+            }
+            i += 1;
+        }
+
+        // Reached EOF without a trailing newline: count UTF-8 chars for col_no
+        for &b in &bytes[start..i] {
+            if (b & 0xC0) != 0x80 {
+                self.col_no += 1;
             }
         }
+        self.idx = i;
     }
 
     /// Consume characters until the end of a multi-line comment
     pub fn eat_multi_comment(&mut self) -> Result<(), ParseError>
     {
         let mut depth = 1;
+        let bytes = self.input.as_bytes();
+        let len = bytes.len();
+        let mut i = self.idx;
+        let mut line_no = self.line_no;
+        let mut col_no = self.col_no;
 
-        loop
-        {
-            if self.eof() {
-                return self.parse_error(&format!("unexpected end of input inside multi-line comment"));
-            }
-            else if self.match_chars(&['/', '*']) {
+        while i < len {
+            let b = bytes[i];
+            if b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
                 depth += 1;
-            }
-            else if self.match_chars(&['*', '/']) {
+                i += 2;
+                col_no += 2;
+            } else if b == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
                 depth -= 1;
-
+                i += 2;
+                col_no += 2;
                 if depth == 0 {
-                    break
+                    self.idx = i;
+                    self.line_no = line_no;
+                    self.col_no = col_no;
+                    return Ok(());
                 }
-            }
-            else
-            {
-                self.eat_ch();
+            } else if b == b'\n' {
+                i += 1;
+                line_no += 1;
+                col_no = 1;
+            } else {
+                if (b & 0xC0) != 0x80 {
+                    col_no += 1;
+                }
+                i += 1;
             }
         }
 
-        Ok(())
+        self.idx = i;
+        self.line_no = line_no;
+        self.col_no = col_no;
+        self.parse_error("unexpected end of input inside multi-line comment")
     }
 
     /// Consume whitespace
     #[inline(always)]
     pub fn eat_ws(&mut self) -> Result<(), ParseError>
     {
-        // Most calls are made where there is no whitespace to skip
-        let ch = self.peek_ch();
-        if ch > ' ' && ch != '/' && ch.is_ascii() {
-            return Ok(());
+        // Fast path: zero or one space followed by printable ASCII (not '/')
+        let bytes = self.input.as_bytes();
+        let mut i = self.idx;
+        if i < bytes.len() && bytes[i] == b' ' {
+            i += 1;
+            self.idx = i;
+            self.col_no += 1;
         }
-
-        self.eat_ws_slow()
+        if i < bytes.len() {
+            let b = bytes[i];
+            if b > b' ' && b != b'/' && b < 0x80 {
+                return Ok(());
+            }
+            return self.eat_ws_slow();
+        }
+        Ok(())
     }
 
     /// Consume whitespace and comments, kept out of line so eat_ws inlines well
     #[inline(never)]
     fn eat_ws_slow(&mut self) -> Result<(), ParseError>
     {
-        // Until the end of the whitespace
-        loop
-        {
-            // If we are at the end of the input, stop
-            if self.eof()
-            {
-                break;
-            }
+        let len = self.input.len();
+        let mut i = self.idx;
 
-            let ch = self.peek_ch();
-
-            // Comments always start with '/', which is rare, so check
-            // that first instead of unconditionally trying both patterns
-            // This improves parsing performance
-            if ch == '/'
-            {
-                // Single-line comment
-                if self.match_chars(&['/', '/'])
-                {
-                    self.eat_comment();
-                    continue;
+        while i < len {
+            let bytes = self.input.as_bytes();
+            match bytes[i] {
+                // Horizontal whitespace: scan the whole run and update col_no once.
+                // check_chars ensures any '\r' is followed by '\n', which resets col_no.
+                b' ' | b'\t' | b'\r' => {
+                    let start = i;
+                    i += 1;
+                    while i < len && matches!(bytes[i], b' ' | b'\t' | b'\r') {
+                        i += 1;
+                    }
+                    self.col_no += (i - start) as u32;
                 }
 
-                // Multi-line comment
-                if self.match_chars(&['/', '*'])
-                {
-                    self.eat_multi_comment()?;
-                    continue;
+                // Newline: advance line_no, reset col_no, and absorb leading indentation
+                // right away to avoid another iteration of the outer loop
+                b'\n' => {
+                    i += 1;
+                    self.line_no += 1;
+                    self.col_no = 1;
+                    let start = i;
+                    while i < len && matches!(bytes[i], b' ' | b'\t') {
+                        i += 1;
+                    }
+                    self.col_no += (i - start) as u32;
                 }
-            }
 
-            // A \r is always followed by \n, which check_chars ensures
-            if ch == ' ' || ch == '\n' || ch == '\t' || ch == '\r'
-            {
-                self.eat_ch();
-                continue;
-            }
+                // Comments start with '/' (rare compared to whitespace); a bare '/'
+                // is an operator and ends whitespace skipping
+                b'/' => {
+                    let next = bytes.get(i + 1).copied().unwrap_or(0);
+                    if next == b'/' {
+                        // Single-line comment: scan straight to '\n' or EOF.
+                        // When terminated by '\n', col_no resets to 1 so we skip
+                        // counting UTF-8 characters inside the comment body.
+                        let start = i;
+                        i += 2;
+                        while i < len && bytes[i] != b'\n' {
+                            i += 1;
+                        }
+                        if i < len {
+                            i += 1;
+                            self.line_no += 1;
+                            self.col_no = 1;
+                        } else {
+                            // Comment ran to EOF without a newline: count non-continuation
+                            // UTF-8 bytes so col_no is still accurate for EOF errors
+                            for &b in &bytes[start..i] {
+                                if (b & 0xC0) != 0x80 {
+                                    self.col_no += 1;
+                                }
+                            }
+                            break;
+                        }
+                    } else if next == b'*' {
+                        // Multi-line comment: sync cursor past "/*", let eat_multi_comment
+                        // handle nested "/* ... */" and line/col tracking, then resume
+                        self.idx = i + 2;
+                        self.col_no += 2;
+                        self.eat_multi_comment()?;
+                        i = self.idx;
+                    } else {
+                        break;
+                    }
+                }
 
-            // This isn't whitespace, stop
-            break;
+                _ => break,
+            }
         }
+
+        self.idx = i;
 
         // Every token is preceded by whitespace, so this catches
         // non-ASCII characters outside of strings and comments
-        if !self.peek_ch().is_ascii() {
+        if i < len && self.input.as_bytes()[i] >= 0x80 {
             return self.parse_error("non-ASCII character outside of a string or comment");
         }
 
@@ -572,6 +687,7 @@ impl Lexer
     /// Match a string in the input, ignoring preceding whitespace
     /// Do not use this method to match a keyword which could be
     /// an identifier.
+    #[inline(always)]
     pub fn match_token(&mut self, token: &str) -> Result<bool, ParseError>
     {
         // Consume preceding whitespace
@@ -581,14 +697,13 @@ impl Lexer
             return Ok(false);
         }
 
-        for _ in 0..token.len() {
-            self.eat_ch();
-        }
-
-        return Ok(true);
+        debug_assert!(token.bytes().all(|b| b < 0x80 && b != b'\n'));
+        self.advance_ascii(token.len());
+        Ok(true)
     }
 
     /// Check if a keyword comes next, without consuming it
+    #[inline(always)]
     pub fn peek_keyword(&self, keyword: &str) -> bool
     {
         self.peek_str(keyword) && !is_ident_ch(self.peek_ch_at(keyword.len()))
@@ -597,6 +712,7 @@ impl Lexer
     /// Match a keyword in the input, ignoring preceding whitespace
     /// This is different from match_token because there can't be a
     /// match if the following chars are also valid identifier chars.
+    #[inline(always)]
     pub fn match_keyword(&mut self, keyword: &str) -> Result<bool, ParseError>
     {
         // Consume preceding whitespace
@@ -614,11 +730,9 @@ impl Lexer
             return Ok(false);
         }
 
-        for _ in 0..num_chars {
-            self.eat_ch();
-        }
-
-        return Ok(true);
+        debug_assert!(keyword.bytes().all(|b| b < 0x80 && b != b'\n'));
+        self.advance_ascii(num_chars);
+        Ok(true)
     }
 
     /// Shortcut for yielding a parse error wrapped in a result type
@@ -628,6 +742,7 @@ impl Lexer
     }
 
     /// Produce an error if the input doesn't match a given token
+    #[inline(always)]
     pub fn expect_token(&mut self, token: &str) -> Result<(), ParseError>
     {
         if self.match_token(token)? {
@@ -637,53 +752,198 @@ impl Lexer
         self.parse_error(&format!("expected token \"{}\"", token))
     }
 
-    /// Parse a decimal integer value
+    /// Parse an integer value in the given radix
     pub fn parse_int(&mut self, radix: u32) -> Result<i128, ParseError>
     {
+        let bytes = self.input.as_bytes();
+        let start_idx = self.idx;
+        let mut i = start_idx;
         let mut int_val: i128 = 0;
 
-        if self.eof() || self.peek_ch().to_digit(radix).is_none() {
+        if i >= bytes.len() || (bytes[i] as char).to_digit(radix).is_none() {
             return self.parse_error("expected digit");
         }
 
-        loop
-        {
-            if self.eof() {
-                break;
-            }
-
-            let ch = self.peek_ch();
+        while i < bytes.len() {
+            let b = bytes[i];
 
             // Separators must be single underscores between digits
-            if ch == '_' {
-                if self.peek_ch_at(1).to_digit(radix).is_none() {
+            if b == b'_' {
+                let next_ok = bytes
+                    .get(i + 1)
+                    .and_then(|&nb| (nb as char).to_digit(radix))
+                    .is_some();
+                if !next_ok {
+                    self.col_no += (i - start_idx) as u32;
+                    self.idx = i;
                     return self.parse_error("only one numeric separator can occur between digits");
                 }
 
-                self.eat_ch();
+                i += 1;
                 continue;
             }
 
-            let digit = ch.to_digit(radix);
-
-            if digit.is_none() {
-                break
-            }
+            let Some(digit) = (b as char).to_digit(radix) else {
+                break;
+            };
 
             // Guard against overflowing the accumulator, so that an
             // absurdly long literal is a parse error and not a panic
             int_val = match int_val
                 .checked_mul(radix as i128)
-                .and_then(|v| v.checked_add(digit.unwrap() as i128))
+                .and_then(|v| v.checked_add(digit as i128))
             {
                 Some(v) => v,
-                None => return self.parse_error("integer literal is too large")
+                None => {
+                    self.col_no += (i - start_idx) as u32;
+                    self.idx = i;
+                    return self.parse_error("integer literal is too large");
+                }
             };
 
-            self.eat_ch();
+            i += 1;
         }
 
-        return Ok(int_val);
+        self.col_no += (i - start_idx) as u32;
+        self.idx = i;
+        Ok(int_val)
+    }
+
+    /// Parse an unsigned decimal integer or floating-point literal.
+    /// Accumulates plain integers directly into i64 with no heap allocation.
+    pub fn parse_number(&mut self) -> Result<NumLit, ParseError>
+    {
+        let bytes = self.input.as_bytes();
+        let start_idx = self.idx;
+        let mut i = start_idx;
+        let mut val: u64 = 0;
+        let mut overflow = false;
+        let mut has_underscore = false;
+
+        // Read integer part
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b.is_ascii_digit() {
+                if !overflow {
+                    match val.checked_mul(10).and_then(|v| v.checked_add((b - b'0') as u64)) {
+                        Some(v) if v <= i64::MAX as u64 => val = v,
+                        _ => overflow = true,
+                    }
+                }
+                i += 1;
+            } else if b == b'_' {
+                if !bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                    self.col_no += (i - start_idx) as u32;
+                    self.idx = i;
+                    return self.parse_error("only one numeric separator can occur between digits");
+                }
+                has_underscore = true;
+                i += 1;
+            } else {
+                break;
+            }
+        }
+
+        let next = bytes.get(i).copied().unwrap_or(0);
+
+        // Fast path: plain integer (no fractional part or exponent)
+        if next != b'.' && next != b'e' && next != b'E' {
+            self.col_no += (i - start_idx) as u32;
+            self.idx = i;
+            if overflow {
+                return self.parse_error("integer literal outside of int64 range");
+            }
+            return Ok(NumLit::Int64(val as i64));
+        }
+
+        // Fractional part. A digit has to follow the dot, otherwise the dot
+        // belongs to a method call: `10.idiv(3)` is an integer with a method
+        // on it, not the float `10.` followed by a stray name
+        if next == b'.' {
+            let after_dot = bytes.get(i + 1).copied().unwrap_or(0);
+            if after_dot == b'_' {
+                self.col_no += (i - start_idx) as u32;
+                self.idx = i;
+                return self.parse_error("only one numeric separator can occur between digits");
+            }
+            if !after_dot.is_ascii_digit() {
+                self.col_no += (i - start_idx) as u32;
+                self.idx = i;
+                if overflow {
+                    return self.parse_error("integer literal outside of int64 range");
+                }
+                return Ok(NumLit::Int64(val as i64));
+            }
+
+            i += 1;
+            while i < bytes.len() {
+                let b = bytes[i];
+                if b.is_ascii_digit() {
+                    i += 1;
+                } else if b == b'_' {
+                    if !bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                        self.col_no += (i - start_idx) as u32;
+                        self.idx = i;
+                        return self.parse_error("only one numeric separator can occur between digits");
+                    }
+                    has_underscore = true;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        // Exponent. Unlike the fractional part above, there is no valid
+        // syntax where an `e` follows a number, so rather than backtrack
+        // we report a missing exponent as an error
+        let next = bytes.get(i).copied().unwrap_or(0);
+        if next == b'e' || next == b'E' {
+            i += 1;
+            if matches!(bytes.get(i), Some(b'+') | Some(b'-')) {
+                i += 1;
+            }
+            if !bytes.get(i).is_some_and(u8::is_ascii_digit) {
+                self.col_no += (i - start_idx) as u32;
+                self.idx = i;
+                return self.parse_error("expected digits in floating-point exponent");
+            }
+            while i < bytes.len() {
+                let b = bytes[i];
+                if b.is_ascii_digit() {
+                    i += 1;
+                } else if b == b'_' {
+                    if !bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                        self.col_no += (i - start_idx) as u32;
+                        self.idx = i;
+                        return self.parse_error("only one numeric separator can occur between digits");
+                    }
+                    has_underscore = true;
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        self.col_no += (i - start_idx) as u32;
+        self.idx = i;
+
+        // Parse float directly from slice when there are no underscore separators
+        let float_val: f64 = if !has_underscore {
+            match self.input[start_idx..i].parse() {
+                Ok(v) => v,
+                Err(_) => return self.parse_error("invalid numeric literal"),
+            }
+        } else {
+            let cleaned = self.input[start_idx..i].replace('_', "");
+            match cleaned.parse() {
+                Ok(v) => v,
+                Err(_) => return self.parse_error("invalid numeric literal"),
+            }
+        };
+
+        Ok(NumLit::Float64(float_val))
     }
 
     /// Read the characters of a numeric value into a string
@@ -771,19 +1031,34 @@ impl Lexer
 
         let mut out = String::new();
 
+        let end_b = end_ch as u8;
+
         loop
         {
             // Copy runs of plain characters in one go. The run ends on an
             // ASCII byte, so it always ends on a character boundary
             let run_start = self.idx;
-            loop {
-                let ch = self.peek_ch();
-                if ch == end_ch || ch == '\\' || ch == '\r' || ch == '\t' || self.eof() {
+            let bytes = self.input.as_bytes();
+            let mut i = run_start;
+            let mut line_no = self.line_no;
+            let mut col_no = self.col_no;
+            while i < bytes.len() {
+                let b = bytes[i];
+                if b == end_b || b == b'\\' || b == b'\r' || b == b'\t' {
                     break;
                 }
-                self.eat_ch();
+                if b == b'\n' {
+                    line_no += 1;
+                    col_no = 1;
+                } else if (b & 0xC0) != 0x80 {
+                    col_no += 1;
+                }
+                i += 1;
             }
-            out.push_str(&self.input[run_start..self.idx]);
+            self.idx = i;
+            self.line_no = line_no;
+            self.col_no = col_no;
+            out.push_str(&self.input[run_start..i]);
 
             if self.eof() {
                 return self.parse_error("unexpected end of input while parsing string literal");
@@ -879,16 +1154,25 @@ impl Lexer
     /// Parse a C-style alphanumeric identifier
     pub fn parse_ident(&mut self) -> Result<String, ParseError>
     {
-        if !is_ident_start(self.peek_ch()) {
+        let bytes = self.input.as_bytes();
+        let start_idx = self.idx;
+        if !bytes.get(start_idx).is_some_and(|&b| b.is_ascii_alphabetic() || b == b'_') {
             return self.parse_error("expected identifier");
         }
 
-        let start_idx = self.idx;
-        while is_ident_ch(self.peek_ch()) {
-            self.eat_ch();
+        let mut i = start_idx + 1;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b.is_ascii_alphanumeric() || b == b'_' {
+                i += 1;
+            } else {
+                break;
+            }
         }
 
-        return Ok(self.input[start_idx..self.idx].to_string());
+        self.col_no += (i - start_idx) as u32;
+        self.idx = i;
+        Ok(self.input[start_idx..i].to_string())
     }
 }
 

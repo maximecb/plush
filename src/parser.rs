@@ -26,162 +26,107 @@ fn parse_atom(input: &mut Lexer, prog: &mut Program) -> Result<ExprBox, ParseErr
     let ch = input.peek_ch();
     let pos = input.get_pos();
 
-    // Hexadecimal integer literal
-    if input.match_token("0x")? {
-        let int_val = input.parse_int(16)?;
+    match ch {
+        '0'..='9' => {
+            // Hexadecimal or binary integer literal
+            if ch == '0' {
+                let c1 = input.peek_ch_at(1);
+                if c1 == 'x' {
+                    input.advance_ascii(2);
+                    let int_val = input.parse_int(16)?;
+                    if int_val < i64::MIN.into() || int_val > i64::MAX.into() {
+                        return input.parse_error("hex integer literal outside of int64 range");
+                    }
+                    return Ok(ExprBox::new(Expr::Int64(int_val as i64), pos));
+                }
+                if c1 == 'b' {
+                    input.advance_ascii(2);
+                    let int_val = input.parse_int(2)?;
+                    if int_val < i64::MIN.into() || int_val > i64::MAX.into() {
+                        return input.parse_error("binary integer literal outside of int64 range");
+                    }
+                    return Ok(ExprBox::new(Expr::Int64(int_val as i64), pos));
+                }
+            }
 
-        if int_val < i64::MIN.into() || int_val > i64::MAX.into() {
-            return input.parse_error("hex integer literal outside of int64 range")
+            // Decimal numeric value
+            match input.parse_number()? {
+                NumLit::Int64(int_val) => Ok(ExprBox::new(Expr::Int64(int_val), pos)),
+                NumLit::Float64(float_val) => Ok(ExprBox::new(Expr::Float64(float_val), pos)),
+            }
         }
 
-        return Ok(ExprBox::new(
-            Expr::Int64(int_val as i64),
-            pos
-        ));
-    }
-
-    // Binary integer literal
-    if input.match_token("0b")? {
-        let int_val = input.parse_int(2)?;
-
-        if int_val < i64::MIN.into() || int_val > i64::MAX.into() {
-            return input.parse_error("binary integer literal outside of int64 range")
+        // String literal
+        // Adjacent literals are not implicitly concatenated, so that a
+        // missing comma in a list is an error and not a merged string
+        '"' | '\'' => {
+            let str_val = input.parse_str(ch)?;
+            Ok(ExprBox::new(Expr::String(str_val), pos))
         }
 
-        return Ok(ExprBox::new(
-            Expr::Int64(int_val as i64),
-            pos
-        ));
-    }
-
-    // Decimal numeric value
-    if ch.is_digit(10) {
-        let num_str = input.read_numeric()?;
-        //println!("{}", num_str);
-
-        // read_numeric only ever adds '.', 'e' or 'E' to a run of digits,
-        // so their absence means this is an integer. Deciding that on the
-        // text rather than on whether an int64 parse succeeds is what
-        // keeps a value too large for int64 from becoming a float
-        if !num_str.contains(['.', 'e', 'E']) {
-            return match num_str.parse::<i64>() {
-                Ok(int_val) => Ok(ExprBox::new(
-                    Expr::Int64(int_val),
-                    pos
-                )),
-                Err(_) => input.parse_error("integer literal outside of int64 range")
-            };
+        // Parenthesized expression
+        '(' => {
+            input.advance_ascii(1);
+            let expr = parse_expr(input, prog)?;
+            input.expect_token(")")?;
+            Ok(expr)
         }
 
-        // Parse this value as a floating-point number
-        let float_val: f64 = match num_str.parse() {
-            Ok(val) => val,
-            Err(_) => return input.parse_error("invalid numeric literal")
-        };
+        // Array literal
+        '[' => {
+            input.advance_ascii(1);
+            let exprs = parse_expr_list(input, prog, "]")?;
+            Ok(ExprBox::new(Expr::Array { exprs }, pos))
+        }
 
-        return Ok(ExprBox::new(
-            Expr::Float64(float_val),
-            pos
-        ));
+        // Dictionary literal
+        '{' => {
+            input.advance_ascii(1);
+            parse_dict(input, prog, pos)
+        }
+
+        // Byte array literal
+        '#' if input.peek_ch_at(1) == '[' => {
+            input.advance_ascii(2);
+            parse_bytearray(input, prog, pos)
+        }
+
+        // Host constant
+        '$' => {
+            input.advance_ascii(1);
+            let name = input.parse_ident()?;
+            ExprBox::new_ok(Expr::HostConst(name), pos)
+        }
+
+        // Lambda expression
+        '|' => {
+            let fun_id = parse_lambda(input, prog, pos)?;
+            ExprBox::new_ok(
+                Expr::Fun {
+                    fun_id,
+                    captured: Vec::default(),
+                },
+                pos,
+            )
+        }
+
+        // Keyword literals (`true`, `false`, `nil`) or identifier
+        'a'..='z' | 'A'..='Z' | '_' => {
+            if ch == 't' && input.match_keyword("true")? {
+                return Ok(ExprBox::new(Expr::True, pos));
+            }
+            if ch == 'f' && input.match_keyword("false")? {
+                return Ok(ExprBox::new(Expr::False, pos));
+            }
+            if ch == 'n' && input.match_keyword("nil")? {
+                return Ok(ExprBox::new(Expr::Nil, pos));
+            }
+            let ident = parse_name(input)?;
+            Ok(ExprBox::new(Expr::Ident(ident), pos))
+        }
+
+        _ => input.parse_error("unknown atomic expression"),
     }
-
-    if input.match_keyword("true")? {
-        return Ok(ExprBox::new(
-            Expr::True,
-            pos
-        ));
-    }
-
-    if input.match_keyword("false")? {
-        return Ok(ExprBox::new(
-            Expr::False,
-            pos
-        ));
-    }
-
-    if input.match_keyword("nil")? {
-        return Ok(ExprBox::new(
-            Expr::Nil,
-            pos
-        ));
-    }
-
-    // String literal
-    // Adjacent literals are not implicitly concatenated, so that a
-    // missing comma in a list is an error and not a merged string
-    if ch == '\"' || ch == '\'' {
-        let str_val = input.parse_str(ch)?;
-
-        return Ok(ExprBox::new(
-            Expr::String(str_val),
-            pos,
-        ));
-    }
-
-    // Parenthesized expression or type casting expression
-    if ch == '(' {
-        input.eat_ch();
-        let expr = parse_expr(input, prog)?;
-        input.expect_token(")")?;
-        return Ok(expr);
-    }
-
-    // Array literal
-    if input.match_char('[') {
-        let exprs = parse_expr_list(input, prog, "]")?;
-        return Ok(ExprBox::new(
-            Expr::Array { exprs },
-            pos,
-        ));
-    }
-
-    // Dictionary literal
-    if input.match_char('{') {
-        return parse_dict(input, prog, pos);
-    }
-
-    // Byte array literal
-    if input.match_chars(&['#', '[']) {
-        let expr = parse_bytearray(input, prog, pos)?;
-        return Ok(expr);
-    }
-
-    // Host constant
-    if ch == '$' {
-        input.eat_ch();
-        let name = input.parse_ident()?;
-
-        return ExprBox::new_ok(
-            Expr::HostConst(name),
-            pos
-        );
-    }
-
-    // Lambda expression
-    if ch == '|' {
-        input.eat_ws()?;
-
-        let fun_id = parse_lambda(input, prog, pos)?;
-
-        return ExprBox::new_ok(
-            Expr::Fun {
-                fun_id,
-                captured: Vec::default()
-            },
-            pos
-        );
-    }
-
-    // Identifier (variable reference)
-    if is_ident_start(ch) {
-        let ident = parse_name(input)?;
-        return Ok(ExprBox::new(
-            Expr::Ident(ident),
-            pos,
-        ));
-    }
-
-    input.parse_error("unknown atomic expression")
 }
 
 /// Parse a postfix expression
@@ -194,91 +139,88 @@ fn parse_postfix(input: &mut Lexer, prog: &mut Program) -> Result<ExprBox, Parse
         input.eat_ws()?;
         let pos = input.get_pos();
 
-        // If this is a function call
-        if input.match_token("(")? {
-            let arg_exprs = parse_expr_list(input, prog, ")")?;
+        match input.peek_ch() {
+            // Function call
+            '(' => {
+                input.advance_ascii(1);
+                let arg_exprs = parse_expr_list(input, prog, ")")?;
 
-            // Add one to account for self in constructor and method calls
-            if arg_exprs.len() + 1 > u8::MAX.into() {
-                return input.parse_error("too many arguments in function call");
+                // Add one to account for self in constructor and method calls
+                if arg_exprs.len() + 1 > u8::MAX.into() {
+                    return input.parse_error("too many arguments in function call");
+                }
+
+                base_expr = ExprBox::new(
+                    Expr::Call {
+                        callee: base_expr,
+                        args: arg_exprs,
+                    },
+                    pos,
+                );
             }
 
-            base_expr = ExprBox::new(
-                Expr::Call {
-                    callee: base_expr,
-                    args: arg_exprs
-                },
-                pos
-            );
+            // Array indexing
+            '[' => {
+                input.advance_ascii(1);
+                let index_expr = parse_expr(input, prog)?;
+                input.expect_token("]")?;
 
-            continue;
+                base_expr = ExprBox::new(
+                    Expr::Index {
+                        base: base_expr,
+                        index: index_expr,
+                    },
+                    pos,
+                );
+            }
+
+            // Member operator (a.b)
+            '.' => {
+                input.advance_ascii(1);
+                let field_name = input.parse_ident()?;
+
+                base_expr = ExprBox::new(
+                    Expr::Member {
+                        base: base_expr,
+                        field: field_name,
+                    },
+                    pos,
+                );
+            }
+
+            // Instanceof operator
+            'i' if input.match_keyword("instanceof")? => {
+                input.eat_ws()?;
+                let class_name = input.parse_ident()?;
+
+                base_expr = ExprBox::new(
+                    Expr::InstanceOf {
+                        val: base_expr,
+                        class_name,
+                        class_id: ClassId::default(),
+                    },
+                    pos,
+                );
+            }
+
+            // Postfix increment expression
+            '+' if input.peek_ch_at(1) == '+' => {
+                return input.parse_error(concat!(
+                    "the postfix increment operator (i.e. i++) is not supported, ",
+                    "use prefix increment (i.e. ++i) instead."
+                ));
+            }
+
+            // Postfix decrement expression
+            '-' if input.peek_ch_at(1) == '-' => {
+                return input.parse_error(concat!(
+                    "the postfix decrement operator (i.e. i--) is not supported, ",
+                    "use prefix decrement (i.e. --i) instead."
+                ));
+            }
+
+            _ => break,
         }
-
-        // Array indexing
-        if input.match_token("[")? {
-            let index_expr = parse_expr(input, prog)?;
-            input.expect_token("]")?;
-
-            base_expr = ExprBox::new(
-                Expr::Index {
-                    base: base_expr,
-                    index: index_expr
-                },
-                pos
-            );
-
-            continue;
-        }
-
-        // Member operator (a.b)
-        if input.match_token(".")? {
-            let field_name = input.parse_ident()?;
-
-            base_expr = ExprBox::new(
-                Expr::Member {
-                    base: base_expr,
-                    field: field_name
-                },
-                pos
-            );
-
-            continue;
-        }
-
-        // Instanceof operator
-        if input.match_keyword("instanceof")? {
-            input.eat_ws()?;
-            let class_name = input.parse_ident()?;
-
-            base_expr = ExprBox::new(
-                Expr::InstanceOf {
-                    val: base_expr,
-                    class_name,
-                    class_id: ClassId::default(),
-                },
-                pos
-            );
-
-            continue;
-        }
-
-        // Postfix increment expression
-        if input.match_token("++")? {
-            return input.parse_error(&concat!(
-                "the postfix increment operator (i.e. i++) is not supported, ",
-                "use prefix increment (i.e. ++i) instead."
-            ));
-        }
-
-        // Postfix decrement expression
-        if input.match_token("--")? {
-            return input.parse_error(&concat!(
-                "the postfix decrement operator (i.e. i--) is not supported, ",
-                "use prefix decrement (i.e. --i) instead."
-            ));
-        }
-
-        break;
     }
 
     Ok(base_expr)
@@ -826,120 +768,107 @@ fn parse_bytearray(
 
 struct OpInfo
 {
-    op_str: &'static str,
     prec: usize,
     op: BinOp,
+    len: usize,
 }
 
 /// Precedence level shared by all comparison operators (non-associative)
 const CMP_PREC: usize = 9;
 
-/// Binary operators and their precedence level.
-/// Lower numbers mean higher precedence.
-/// Follows C precedence except that bitwise &, ^, | bind tighter than
-/// comparisons (like Python/Lua), so `x & 1 == 0` parses as `(x & 1) == 0`,
-/// and all comparison operators share one non-associative level so chained
-/// comparisons require parentheses.
-/// Note that operators that share some prefix (e.g. &, &&) must be ordered
-/// with the longer operator first.
-const BIN_OPS: [OpInfo; 18] = [
-    // Arithmetic operators
-    OpInfo { op_str: "*", prec: 3, op: BinOp::Mul },
-    OpInfo { op_str: "/", prec: 3, op: BinOp::Div },
-    OpInfo { op_str: "%", prec: 3, op: BinOp::Mod },
-    OpInfo { op_str: "+", prec: 4, op: BinOp::Add },
-    OpInfo { op_str: "-", prec: 4, op: BinOp::Sub },
-
-    OpInfo { op_str: "<<", prec: 5, op: BinOp::LShift },
-    OpInfo { op_str: ">>", prec: 5, op: BinOp::RShift },
-
-    // Logical AND, logical OR
-    // Placed before bitwise & and | because they are longer tokens
-    OpInfo { op_str: "&&", prec: 10, op: BinOp::And },
-    OpInfo { op_str: "||", prec: 11, op: BinOp::Or },
-
-    OpInfo { op_str: "&", prec: 6, op: BinOp::BitAnd },
-    OpInfo { op_str: "^", prec: 7, op: BinOp::BitXor },
-    OpInfo { op_str: "|", prec: 8, op: BinOp::BitOr },
-
-    OpInfo { op_str: "<=", prec: CMP_PREC, op: BinOp::Le },
-    OpInfo { op_str: "<" , prec: CMP_PREC, op: BinOp::Lt },
-    OpInfo { op_str: ">=", prec: CMP_PREC, op: BinOp::Ge },
-    OpInfo { op_str: ">" , prec: CMP_PREC, op: BinOp::Gt },
-    OpInfo { op_str: "==", prec: CMP_PREC, op: BinOp::Eq },
-    OpInfo { op_str: "!=", prec: CMP_PREC, op: BinOp::Ne },
-];
-
 struct AssignOpInfo
 {
-    op_str: &'static str,
     op: Option<BinOp>,
+    len: usize,
 }
 
-const ASSIGN_OPS: [AssignOpInfo; 11] = [
-    AssignOpInfo { op_str: "<<=", op: Some(BinOp::LShift) },
-    AssignOpInfo { op_str: ">>=", op: Some(BinOp::RShift) },
-    AssignOpInfo { op_str: "*=", op: Some(BinOp::Mul) },
-    AssignOpInfo { op_str: "/=", op: Some(BinOp::Div) },
-    AssignOpInfo { op_str: "%=", op: Some(BinOp::Mod) },
-    AssignOpInfo { op_str: "+=", op: Some(BinOp::Add) },
-    AssignOpInfo { op_str: "-=", op: Some(BinOp::Sub) },
-    AssignOpInfo { op_str: "&=", op: Some(BinOp::BitAnd) },
-    AssignOpInfo { op_str: "^=", op: Some(BinOp::BitXor) },
-    AssignOpInfo { op_str: "|=", op: Some(BinOp::BitOr) },
-    AssignOpInfo { op_str: "=", op: None },
-];
-
-fn peek_assign_op(input: &Lexer) -> bool
+#[inline(always)]
+fn peek_assign_op(input: &Lexer) -> Option<AssignOpInfo>
 {
-    ASSIGN_OPS.iter().any(|op| {
-        input.peek_str(op.op_str) && (op.op_str != "=" || !input.peek_str("=="))
-    })
+    let c0 = input.peek_ch();
+    let c1 = input.peek_ch_at(1);
+    match c0 {
+        '=' if c1 != '=' => Some(AssignOpInfo { op: None, len: 1 }),
+        '+' if c1 == '=' => Some(AssignOpInfo { op: Some(BinOp::Add), len: 2 }),
+        '-' if c1 == '=' => Some(AssignOpInfo { op: Some(BinOp::Sub), len: 2 }),
+        '*' if c1 == '=' => Some(AssignOpInfo { op: Some(BinOp::Mul), len: 2 }),
+        '/' if c1 == '=' => Some(AssignOpInfo { op: Some(BinOp::Div), len: 2 }),
+        '%' if c1 == '=' => Some(AssignOpInfo { op: Some(BinOp::Mod), len: 2 }),
+        '&' if c1 == '=' => Some(AssignOpInfo { op: Some(BinOp::BitAnd), len: 2 }),
+        '^' if c1 == '=' => Some(AssignOpInfo { op: Some(BinOp::BitXor), len: 2 }),
+        '|' if c1 == '=' => Some(AssignOpInfo { op: Some(BinOp::BitOr), len: 2 }),
+        '<' if c1 == '<' && input.peek_ch_at(2) == '=' => {
+            Some(AssignOpInfo { op: Some(BinOp::LShift), len: 3 })
+        }
+        '>' if c1 == '>' && input.peek_ch_at(2) == '=' => {
+            Some(AssignOpInfo { op: Some(BinOp::RShift), len: 3 })
+        }
+        _ => None,
+    }
 }
 
 fn match_assign_op(input: &mut Lexer) -> Result<Option<AssignOpInfo>, ParseError>
 {
     input.eat_ws()?;
-
-    for op in ASSIGN_OPS {
-        if op.op_str == "=" && input.peek_str("==") {
-            continue;
-        }
-
-        if input.match_token(op.op_str)? {
-            return Ok(Some(op));
-        }
-    }
-
-    Ok(None)
+    let Some(op) = peek_assign_op(input) else {
+        return Ok(None);
+    };
+    input.advance_ascii(op.len);
+    Ok(Some(op))
 }
 
 /// Precedence level of the ternary operator (a? b:c)
 const TERNARY_PREC: usize = 12;
 
-/// Try to match a binary operator in the input
-fn match_bin_op(input: &mut Lexer) -> Result<Option<OpInfo>, ParseError>
+/// Peek a binary operator without consuming it using 1-byte dispatch.
+/// Lower `prec` numbers mean higher precedence.
+/// Follows C precedence except that bitwise &, ^, | bind tighter than
+/// comparisons (like Python/Lua), so `x & 1 == 0` parses as `(x & 1) == 0`,
+/// and all comparison operators share one non-associative level (`CMP_PREC`).
+#[inline(always)]
+fn peek_bin_op(input: &Lexer) -> Option<OpInfo>
 {
-    input.eat_ws()?;
+    let c0 = input.peek_ch();
+    let c1 = input.peek_ch_at(1);
 
-    // Leave assignment operators for statement parsing. This also keeps
-    // the shorter arithmetic operators from consuming their prefixes.
-    if peek_assign_op(input) {
-        return Ok(None);
-    }
+    let (op, prec, len) = match c0 {
+        '*' if c1 != '=' => (BinOp::Mul, 3, 1),
+        '/' if c1 != '=' => (BinOp::Div, 3, 1),
+        '%' if c1 != '=' => (BinOp::Mod, 3, 1),
+        '+' if c1 != '=' => (BinOp::Add, 4, 1),
+        '-' if c1 != '=' => (BinOp::Sub, 4, 1),
+        '<' => match c1 {
+            '<' if input.peek_ch_at(2) != '=' => (BinOp::LShift, 5, 2),
+            '=' => (BinOp::Le, CMP_PREC, 2),
+            '<' => return None,
+            _ => (BinOp::Lt, CMP_PREC, 1),
+        },
+        '>' => match c1 {
+            '>' if input.peek_ch_at(2) != '=' => (BinOp::RShift, 5, 2),
+            '=' => (BinOp::Ge, CMP_PREC, 2),
+            '>' => return None,
+            _ => (BinOp::Gt, CMP_PREC, 1),
+        },
+        '&' => match c1 {
+            '&' => (BinOp::And, 10, 2),
+            '=' => return None,
+            _ => (BinOp::BitAnd, 6, 1),
+        },
+        '^' if c1 != '=' => (BinOp::BitXor, 7, 1),
+        '|' => match c1 {
+            '|' => (BinOp::Or, 11, 2),
+            '=' => return None,
+            _ => (BinOp::BitOr, 8, 1),
+        },
+        '=' if c1 == '=' => (BinOp::Eq, CMP_PREC, 2),
+        '!' if c1 == '=' => (BinOp::Ne, CMP_PREC, 2),
+        _ => return None,
+    };
 
-    for op_info in BIN_OPS {
-        if input.match_token(op_info.op_str)? {
-            return Ok(Some(op_info));
-        }
-    }
-
-    Ok(None)
+    Some(OpInfo { prec, op, len })
 }
 
-/// Parse a complex infix expression
-/// This uses the shunting yard algorithm to parse infix expressions:
-/// https://en.wikipedia.org/wiki/Shunting_yard_algorithm
+/// Parse a complex infix expression using precedence climbing (zero heap Vecs).
 fn parse_expr(input: &mut Lexer, prog: &mut Program) -> Result<ExprBox, ParseError>
 {
     parse_expr_inner(input, prog, false)
@@ -950,134 +879,89 @@ fn parse_expr_before_assignment(input: &mut Lexer, prog: &mut Program) -> Result
     parse_expr_inner(input, prog, true)
 }
 
+fn parse_bin_expr(
+    input: &mut Lexer,
+    prog: &mut Program,
+    max_prec: usize,
+) -> Result<ExprBox, ParseError>
+{
+    let mut lhs = parse_prefix(input, prog)?;
+    let mut last_was_cmp = false;
+
+    loop {
+        input.eat_ws()?;
+        if input.eof() {
+            break;
+        }
+
+        let Some(op_info) = peek_bin_op(input) else {
+            break;
+        };
+
+        if op_info.prec > max_prec {
+            break;
+        }
+
+        // Comparisons are non-associative, so reject chaining them without
+        // parentheses (e.g. `a < b < c` or `1 == 2 == false`).
+        if op_info.prec == CMP_PREC && last_was_cmp {
+            return input.parse_error(
+                "comparison operators cannot be chained without parentheses"
+            );
+        }
+
+        input.advance_ascii(op_info.len);
+
+        let rhs = parse_bin_expr(input, prog, op_info.prec - 1)?;
+        let pos = lhs.pos;
+        lhs = ExprBox::new(
+            Expr::Binary {
+                op: op_info.op,
+                lhs,
+                rhs,
+            },
+            pos,
+        );
+        last_was_cmp = op_info.prec == CMP_PREC;
+    }
+
+    Ok(lhs)
+}
+
 fn parse_expr_inner(
     input: &mut Lexer,
     prog: &mut Program,
     allow_assignment: bool,
 ) -> Result<ExprBox, ParseError>
 {
-    // Operator stack
-    let mut op_stack: Vec<OpInfo> = Vec::default();
+    let mut lhs = parse_bin_expr(input, prog, TERNARY_PREC - 1)?;
 
-    // Expression stack
-    let mut expr_stack: Vec<ExprBox> = Vec::default();
+    // Ternary operator (parse_bin_expr already consumed trailing whitespace)
+    if input.peek_ch() == '?' {
+        input.advance_ascii(1);
+        let then_expr = parse_expr(input, prog)?;
+        input.expect_token(":")?;
+        let else_expr = parse_expr(input, prog)?;
 
-    // Parse the prefix sub-expression
-    expr_stack.push(parse_prefix(input, prog)?);
-
-    // Evaluate the operators on the stack with lower
-    // precedence than a new operator we just read
-    fn eval_lower_prec(op_stack: &mut Vec<OpInfo>, expr_stack: &mut Vec<ExprBox>, new_op_prec: usize)
-    {
-        while op_stack.len() > 0 {
-            // Get the operator at the top of the stack
-            let top_op = &op_stack[op_stack.len() - 1];
-
-            if top_op.prec <= new_op_prec {
-                assert!(expr_stack.len() >= 2);
-                let rhs = expr_stack.pop().unwrap();
-                let lhs = expr_stack.pop().unwrap();
-                let top_op = op_stack.pop().unwrap();
-
-                let pos = lhs.pos.clone();
-                let bin_expr = Expr::Binary {
-                    op: top_op.op,
-                    lhs,
-                    rhs,
-                };
-                expr_stack.push(ExprBox::new(bin_expr, pos));
-            }
-            else {
-                break;
-            }
-        }
+        let pos = lhs.pos;
+        lhs = ExprBox::new(
+            Expr::Ternary {
+                test_expr: lhs,
+                then_expr,
+                else_expr,
+            },
+            pos,
+        );
+        return Ok(lhs);
     }
 
-    loop
-    {
-        if input.eof() {
-            break;
-        }
-
-        // Ternary operator
-        if input.match_token("?")? {
-            // We have to evaluate lower-precedence operators now
-            // in order to use the resulting value for the boolean test
-            eval_lower_prec(&mut op_stack, &mut expr_stack, TERNARY_PREC);
-
-            let test_expr = expr_stack.pop().unwrap();
-            let then_expr = parse_expr(input, prog)?;
-            input.expect_token(":")?;
-            let else_expr = parse_expr(input, prog)?;
-
-            let pos = test_expr.pos.clone();
-            expr_stack.push(ExprBox::new(
-                Expr::Ternary {
-                    test_expr,
-                    then_expr,
-                    else_expr,
-                },
-                pos
-            ));
-
-            break;
-        }
-
-        let new_op = match_bin_op(input)?;
-
-        // If no operator could be matched, stop
-        if new_op.is_none() {
-            if peek_assign_op(input) && !allow_assignment {
-                return input.parse_error(
-                    "assignment is a statement and cannot be used as an expression"
-                );
-            }
-
-            break;
-        }
-        let new_op = new_op.unwrap();
-
-        // Evaluate operators on the stack that bind tighter than new_op.
-        // Comparisons are non-associative, so reject chaining them without
-        // parentheses (e.g. `a < b < c` or `1 == 2 == false`).
-        if new_op.prec == CMP_PREC {
-            eval_lower_prec(&mut op_stack, &mut expr_stack, CMP_PREC - 1);
-
-            if let Some(top_op) = op_stack.last() {
-                if top_op.prec == CMP_PREC {
-                    return input.parse_error(
-                        "comparison operators cannot be chained without parentheses"
-                    );
-                }
-            }
-        } else {
-            eval_lower_prec(&mut op_stack, &mut expr_stack, new_op.prec);
-        }
-
-        op_stack.push(new_op);
-
-        // There must be another prefix sub-expression following
-        expr_stack.push(parse_prefix(input, prog)?);
+    if !allow_assignment && peek_assign_op(input).is_some() {
+        return input.parse_error(
+            "assignment is a statement and cannot be used as an expression"
+        );
     }
 
-    // Emit all operators remaining on the operator stack
-    while op_stack.len() > 0 {
-        assert!(expr_stack.len() >= 2);
-        let rhs = expr_stack.pop().unwrap();
-        let lhs = expr_stack.pop().unwrap();
-        let top_op = op_stack.pop().unwrap();
-
-        let pos = lhs.pos.clone();
-        let bin_expr = Expr::Binary {
-            op: top_op.op,
-            lhs,
-            rhs,
-        };
-        expr_stack.push(ExprBox::new(bin_expr, pos));
-    }
-
-    assert!(expr_stack.len() == 1);
-    Ok(expr_stack.pop().unwrap())
+    Ok(lhs)
 }
 
 /// Parse an expression statement or assignment statement.
@@ -1195,281 +1079,227 @@ fn parse_stmt(input: &mut Lexer, prog: &mut Program) -> Result<StmtBox, ParseErr
     input.eat_ws()?;
     let pos = input.get_pos();
 
-    if input.match_keyword("return")? {
-        if input.match_token(";")? {
+    match input.peek_ch() {
+        '{' => return parse_block_stmt(input, prog),
+        ';' => return input.parse_error("extraneous semicolon `;`"),
+
+        'r' if input.match_keyword("return")? => {
+            if input.match_token(";")? {
+                return StmtBox::new_ok(Stmt::Return(ExprBox::new(Expr::Nil, pos)), pos);
+            } else {
+                let expr = parse_expr(input, prog)?;
+                input.expect_token(";")?;
+                return StmtBox::new_ok(Stmt::Return(expr), pos);
+            }
+        }
+
+        'b' if input.match_keyword("break")? => {
+            input.expect_token(";")?;
+            return StmtBox::new_ok(Stmt::Break, pos);
+        }
+
+        'c' if input.match_keyword("continue")? => {
+            input.expect_token(";")?;
+            return StmtBox::new_ok(Stmt::Continue, pos);
+        }
+
+        'i' if input.match_keyword("if")? => {
+            input.expect_token("(")?;
+            let test_expr = parse_expr(input, prog)?;
+            input.expect_token(")")?;
+
+            let then_stmt = parse_control_body(input, prog)?;
+
+            if input.match_keyword("else")? {
+                let else_stmt = parse_control_body(input, prog)?;
+                return StmtBox::new_ok(
+                    Stmt::If {
+                        test_expr,
+                        then_stmt,
+                        else_stmt: Some(else_stmt),
+                    },
+                    pos,
+                );
+            } else {
+                return StmtBox::new_ok(
+                    Stmt::If {
+                        test_expr,
+                        then_stmt,
+                        else_stmt: None,
+                    },
+                    pos,
+                );
+            }
+        }
+
+        'l' if input.match_keyword("let")? => {
+            let mutable = input.match_keyword("var")?;
+            input.eat_ws()?;
+            let var_name = parse_name(input)?;
+            input.expect_token("=")?;
+            let init_expr = parse_expr(input, prog)?;
+            input.expect_token(";")?;
+
             return StmtBox::new_ok(
-                Stmt::Return(ExprBox::new(Expr::Nil, pos)),
+                Stmt::Let {
+                    mutable,
+                    var_name,
+                    init_expr,
+                    decl: None,
+                },
                 pos,
             );
         }
-        else
-        {
-            let expr = parse_expr(input, prog)?;
-            input.expect_token(";")?;
+
+        'l' if input.match_keyword("loop")? => {
+            let body_stmt = parse_control_body(input, prog)?;
             return StmtBox::new_ok(
-                Stmt::Return(expr),
-                pos
-            );
-        }
-    }
-
-    if input.match_keyword("break")? {
-        input.expect_token(";")?;
-        return StmtBox::new_ok(Stmt::Break, pos);
-    }
-
-    if input.match_keyword("continue")? {
-        input.expect_token(";")?;
-        return StmtBox::new_ok(Stmt::Continue, pos);
-    }
-
-    // If-else statement
-    if input.match_keyword("if")? {
-        // Parse the test expression
-        input.expect_token("(")?;
-        let test_expr = parse_expr(input, prog)?;
-        input.expect_token(")")?;
-
-        // Parse the then statement
-        let then_stmt = parse_control_body(input, prog)?;
-
-        // If there is an else statement
-        if input.match_keyword("else")? {
-            // Parse the else statement
-            let else_stmt = parse_control_body(input, prog)?;
-
-            return StmtBox::new_ok(
-                Stmt::If {
-                    test_expr,
-                    then_stmt,
-                    else_stmt: Some(else_stmt),
+                Stmt::For {
+                    init_stmt: StmtBox::default(),
+                    test_expr: ExprBox::new(Expr::True, pos),
+                    incr_stmt: StmtBox::default(),
+                    body_stmt,
                 },
-                pos
+                pos,
             );
         }
-        else
-        {
+
+        'w' if input.match_keyword("while")? => {
+            input.expect_token("(")?;
+            let test_expr = parse_expr(input, prog)?;
+            input.expect_token(")")?;
+            let body_stmt = parse_control_body(input, prog)?;
             return StmtBox::new_ok(
-                Stmt::If {
+                Stmt::For {
+                    init_stmt: StmtBox::default(),
                     test_expr,
-                    then_stmt,
-                    else_stmt: None
+                    incr_stmt: StmtBox::default(),
+                    body_stmt,
                 },
-                pos
+                pos,
             );
         }
-    }
 
-    // Infinite loop
-    if input.match_keyword("loop")? {
+        'f' if input.match_keyword("for")? => {
+            input.expect_token("(")?;
 
-        // Parse the loop body
-        let body_stmt = parse_control_body(input, prog)?;
+            let init_stmt = if input.match_token(";")? {
+                StmtBox::default()
+            } else {
+                parse_stmt(input, prog)?
+            };
 
-        return StmtBox::new_ok(
-            Stmt::For {
-                init_stmt: StmtBox::default(),
-                test_expr: ExprBox::new(Expr::True, pos),
-                incr_stmt: StmtBox::default(),
-                body_stmt,
-            },
-            pos
-        );
-    }
+            let test_expr = if input.match_token(";")? {
+                ExprBox::new(Expr::True, pos)
+            } else {
+                let expr = parse_expr(input, prog)?;
+                input.expect_token(";")?;
+                expr
+            };
 
-    // While loop
-    if input.match_keyword("while")? {
-        // Parse the test expression
-        input.expect_token("(")?;
-        let test_expr = parse_expr(input, prog)?;
-        input.expect_token(")")?;
+            let incr_stmt = if input.match_token(")")? {
+                StmtBox::default()
+            } else {
+                parse_expr_or_assign_stmt(input, prog, ")")?
+            };
 
-        // Parse the loop body
-        let body_stmt = parse_control_body(input, prog)?;
+            let body_stmt = parse_control_body(input, prog)?;
 
-        return StmtBox::new_ok(
-            Stmt::For {
-                init_stmt: StmtBox::default(),
-                test_expr,
-                incr_stmt: StmtBox::default(),
-                body_stmt,
-            },
-            pos
-        );
-    }
-
-    // For loop
-    if input.match_keyword("for")? {
-        input.expect_token("(")?;
-
-        // Initialization statement
-        let init_stmt = if input.match_token(";")? {
-            StmtBox::default()
-        } else {
-            parse_stmt(input, prog)?
-        };
-
-        // Test expression
-        let test_expr = if input.match_token(";")? {
-            ExprBox::new(
-                Expr::True,
-                pos
-            )
-        } else {
-            let expr = parse_expr(input, prog)?;
-            input.expect_token(";")?;
-            expr
-        };
-
-        // Increment statement
-        let incr_stmt = if input.match_token(")")? {
-            StmtBox::default()
-        } else {
-            parse_expr_or_assign_stmt(input, prog, ")")?
-        };
-
-        // Parse the loop body
-        let body_stmt = parse_control_body(input, prog)?;
-
-        return StmtBox::new_ok(
-            Stmt::For {
-                init_stmt,
-                test_expr,
-                incr_stmt,
-                body_stmt,
-            },
-            pos
-        );
-    }
-
-    // Assert statement
-    if input.match_keyword("assert")? {
-        // Parse the test expression
-        input.expect_token("(")?;
-        let test_expr = parse_expr(input, prog)?;
-        input.expect_token(")")?;
-        input.expect_token(";")?;
-
-        return StmtBox::new_ok(
-            Stmt::Assert {
-                test_expr,
-            },
-            pos
-        );
-    }
-
-    // Throw statement
-    if input.match_keyword("throw")? {
-        let expr = parse_expr(input, prog)?;
-        input.expect_token(";")?;
-
-        return StmtBox::new_ok(
-            Stmt::Throw(expr),
-            pos
-        );
-    }
-
-    // Try/catch statement
-    if input.match_keyword("try")? {
-        input.eat_ws()?;
-        if input.peek_ch() != '{' {
-            return input.parse_error("expected `{` after `try`");
-        }
-        let try_stmt = parse_block_stmt(input, prog)?;
-
-        if !input.match_keyword("catch")? {
-            return input.parse_error("expected `catch` after `try` block");
+            return StmtBox::new_ok(
+                Stmt::For {
+                    init_stmt,
+                    test_expr,
+                    incr_stmt,
+                    body_stmt,
+                },
+                pos,
+            );
         }
 
-        // Catch binding `(name)` is optional
-        let catch_var = if input.match_token("(")? {
+        'f' if input.match_keyword("fun")? => {
             input.eat_ws()?;
             let name = parse_name(input)?;
-            input.expect_token(")")?;
-            Some(name)
-        } else {
-            None
-        };
+            let fun_id = parse_function(input, prog, name, pos)?;
+            let fun_name = prog.funs[&fun_id].name.clone();
 
-        input.eat_ws()?;
-        if input.peek_ch() != '{' {
-            return input.parse_error("expected `{` for `catch` block");
+            let fun_expr = ExprBox::new(
+                Expr::Fun {
+                    fun_id,
+                    captured: Vec::default(),
+                },
+                pos,
+            );
+
+            return StmtBox::new_ok(
+                Stmt::Let {
+                    mutable: false,
+                    var_name: fun_name,
+                    init_expr: fun_expr,
+                    decl: None,
+                },
+                pos,
+            );
         }
-        let catch_stmt = parse_block_stmt(input, prog)?;
 
-        return StmtBox::new_ok(
-            Stmt::Try {
-                try_stmt,
-                catch_var,
-                catch_decl: None,
-                catch_stmt,
-            },
-            pos
-        );
-    }
+        'a' if input.match_keyword("assert")? => {
+            input.expect_token("(")?;
+            let test_expr = parse_expr(input, prog)?;
+            input.expect_token(")")?;
+            input.expect_token(";")?;
+            return StmtBox::new_ok(Stmt::Assert { test_expr }, pos);
+        }
 
-    // Block statement
-    if input.peek_ch() == '{' {
-        return parse_block_stmt(input, prog);
-    }
+        't' if input.match_keyword("throw")? => {
+            let expr = parse_expr(input, prog)?;
+            input.expect_token(";")?;
+            return StmtBox::new_ok(Stmt::Throw(expr), pos);
+        }
 
-    // Top-level exports are handled by parse_unit
-    if input.peek_keyword("export") {
-        return ParseError::with_pos(
-            "`export` is only allowed at the top level of a unit",
-            &pos
-        );
-    }
+        't' if input.match_keyword("try")? => {
+            input.eat_ws()?;
+            if input.peek_ch() != '{' {
+                return input.parse_error("expected `{` after `try`");
+            }
+            let try_stmt = parse_block_stmt(input, prog)?;
 
-    // Variable declaration
-    if input.match_keyword("let")? {
-        let mutable = input.match_keyword("var")?;
-        input.eat_ws()?;
-        let var_name = parse_name(input)?;
-        input.expect_token("=")?;
-        let init_expr = parse_expr(input, prog)?;
-        input.expect_token(";")?;
+            if !input.match_keyword("catch")? {
+                return input.parse_error("expected `catch` after `try` block");
+            }
 
-        return StmtBox::new_ok(
-            Stmt::Let {
-                mutable,
-                var_name,
-                init_expr,
-                decl: None,
-            },
-            pos,
-        )
-    }
+            let catch_var = if input.match_token("(")? {
+                input.eat_ws()?;
+                let name = parse_name(input)?;
+                input.expect_token(")")?;
+                Some(name)
+            } else {
+                None
+            };
 
-    // Function declaration
-    if input.match_keyword("fun")? {
-        input.eat_ws()?;
-        let name = parse_name(input)?;
-        let fun_id = parse_function(input, prog, name, pos)?;
-        let fun_name = prog.funs[&fun_id].name.clone();
+            input.eat_ws()?;
+            if input.peek_ch() != '{' {
+                return input.parse_error("expected `{` for `catch` block");
+            }
+            let catch_stmt = parse_block_stmt(input, prog)?;
 
-        let fun_expr = ExprBox::new(
-            Expr::Fun {
-                fun_id,
-                captured: Vec::default(),
-            },
-            pos
-        );
+            return StmtBox::new_ok(
+                Stmt::Try {
+                    try_stmt,
+                    catch_var,
+                    catch_decl: None,
+                    catch_stmt,
+                },
+                pos,
+            );
+        }
 
-        return StmtBox::new_ok(
-            Stmt::Let {
-                mutable: false,
-                var_name: fun_name,
-                init_expr: fun_expr,
-                decl: None,
-            },
-            pos,
-        );
-    }
+        'e' if input.peek_keyword("export") => {
+            return ParseError::with_pos(
+                "`export` is only allowed at the top level of a unit",
+                &pos,
+            );
+        }
 
-    // Unexpected semicolon
-    if input.peek_ch() == ';' {
-        return input.parse_error("extraneous semicolon `;`");
+        _ => {}
     }
 
     parse_expr_or_assign_stmt(input, prog, ";")
