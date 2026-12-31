@@ -254,6 +254,7 @@ fn shift_amount(insn: &str, amount: i64) -> Result<u32, String>
 macro_rules! num_slow_path {
     ($name: ident, $insn: literal, $checked: ident, $op: tt) => {
         #[cold]
+        #[inline(never)]
         fn $name(&mut self, v0: Value, v1: Value) -> HostResult
         {
             if let (Some(a), Some(b)) = (v0.to_i64(), v1.to_i64()) {
@@ -283,6 +284,7 @@ macro_rules! num_slow_path {
 macro_rules! int_slow_path {
     ($name: ident, $insn: literal, $op: expr) => {
         #[cold]
+        #[inline(never)]
         fn $name(&mut self, v0: Value, v1: Value) -> HostResult
         {
             let a = unwrap_i64!(v0, $insn);
@@ -304,6 +306,7 @@ macro_rules! int_slow_path {
 macro_rules! cmp_slow_path {
     ($name: ident, $insn: literal, $op: tt, $rev_op: tt) => {
         #[cold]
+        #[inline(never)]
         fn $name(v0: Value, v1: Value) -> HostResult
         {
             macro_rules! bool_val {
@@ -654,6 +657,7 @@ impl Actor
     /// Compile a function that has not been compiled yet. Kept out of
     /// line so that calling an already compiled function, which is the
     /// common case, stays a lookup and nothing more.
+    #[cold]
     #[inline(never)]
     fn compile_fun(&mut self, fun_id: FunId, fun: &mut Value) -> CompiledFun
     {
@@ -919,6 +923,7 @@ impl Actor
     /// array, a string, or an object of a class this site has not seen.
     /// Kept out of line so that the interpreter loop carries only the
     /// cached case
+    #[cold]
     #[inline(never)]
     fn get_field_slow(&mut self, obj: Value, cache: u32) -> HostResult
     {
@@ -1003,6 +1008,7 @@ impl Actor
     /// Resolve a field write the cached path did not handle: a dict, or
     /// an object of a class this site has not seen. A write produces no
     /// value of its own, so it reports success as nil
+    #[cold]
     #[inline(never)]
     fn set_field_slow(&mut self, mut obj: Value, mut val: Value, cache: u32)
         -> HostResult
@@ -1225,6 +1231,8 @@ impl Actor
     }
 
     /// Perform a garbage collection cycle
+    #[cold]
+    #[inline(never)]
     pub fn gc_collect(&mut self, bytes_needed: usize, extra_roots: &mut [&mut Value])
     {
         // Collections can happen many times a second, so the reporting here,
@@ -1414,6 +1422,7 @@ impl Actor
     /// Slow path for `add`: anything the fixnum fast path leaves over,
     /// which is boxed integers, floats and string concatenation
     #[cold]
+    #[inline(never)]
     fn add_slow(&mut self, mut v0: Value, mut v1: Value) -> HostResult
     {
         if let (Some(a), Some(b)) = (v0.to_i64(), v1.to_i64()) {
@@ -1443,6 +1452,8 @@ impl Actor
     }
 
     /// Division always produces a float, whatever the operand types
+    #[cold]
+    #[inline(never)]
     fn div_num(&mut self, v0: Value, v1: Value) -> HostResult
     {
         if v0.is_num() && v1.is_num() {
@@ -1668,6 +1679,7 @@ impl Actor
     /// Walk the active call frames from top to bottom without mutating them,
     /// returning the frame index and innermost catch handler covering the throw
     #[cold]
+    #[inline(never)]
     fn find_catch_handler(&self, throw_pc: usize) -> Option<(usize, CatchHandler)>
     {
         for idx in (0..self.frames.len()).rev() {
@@ -1697,6 +1709,7 @@ impl Actor
 
     /// Allocate a runtime `Error` object with `msg`, `src_name`, `line_no`, and `col_no`
     #[cold]
+    #[inline(never)]
     fn alloc_error(&mut self, msg: &str, err_pc: usize) -> Value
     {
         let num_slots = self.get_num_slots(ERROR_ID);
@@ -1730,6 +1743,7 @@ impl Actor
 
     /// Report an uncaught thrown value along with the full active stack trace
     #[cold]
+    #[inline(never)]
     fn report_uncaught_exception(&self, val: Value, throw_pc: usize) -> !
     {
         // Uncaught VM Error objects display their message directly
