@@ -2893,4 +2893,167 @@ mod tests
         parse_file("examples/helloworld.psh");
         parse_file("examples/fib.psh");
     }
+
+    #[test]
+    fn numeric_literal_values_and_edges()
+    {
+        // Verify exact parsed AST values (not just parse_ok)
+        assert_expr_parses_as("0", "0");
+        assert_expr_parses_as("400_000", "400000");
+        assert_expr_parses_as("9223372036854775807", "9223372036854775807");
+        assert_expr_parses_as("0xFF_00", "65280");
+        assert_expr_parses_as("0b1010_0101", "165");
+        assert_expr_parses_as("0.2", "0.2");
+        assert_expr_parses_as("4.5_6e2", "456");
+        assert_expr_parses_as("1e-5", "0.00001");
+        assert_expr_parses_as("1.5E+3", "1500");
+        assert_expr_parses_as("10.idiv(3)", "10.idiv(3)");
+
+        // An integer part exceeding i64::MAX still becomes Float64 if followed by `.` or `e`/`E`
+        assert_expr_parses_as("100000000000000000000.0", "100000000000000000000");
+        assert_expr_parses_as("100000000000000000000e0", "100000000000000000000");
+        parse_ok("let f = 9_999_999_999_999_999_999_999.5;");
+        parse_fails_with(
+            "let g = 9223372036854775808;",
+            "integer literal outside of int64 range",
+        );
+
+        // Hex and binary literal edge cases
+        parse_fails("let x = 0x;");
+        parse_fails("let x = 0b;");
+        parse_fails("let x = 0b1__0;");
+        parse_fails("let x = 0b_1;");
+        parse_fails("let x = 0b1_;");
+        parse_fails("let x = 0b2;");
+        parse_fails("let x = 0X10;");
+        parse_fails("let x = 0B10;");
+        parse_fails_with(
+            "let x = 0b1000000000000000000000000000000000000000000000000000000000000000;",
+            "binary integer literal outside of int64 range",
+        );
+    }
+
+    #[test]
+    fn stmt_keyword_prefixes()
+    {
+        // Identifiers starting with statement keywords must fall through to
+        // expression/assignment statements rather than triggering keyword dispatch
+        for name in [
+            "return_val",
+            "break_it",
+            "continue_fn",
+            "iffy",
+            "let_go",
+            "loop_it",
+            "while_x",
+            "for_each",
+            "fun_time",
+            "assert_eq",
+            "throw_up",
+            "try_it",
+            "export_it",
+        ] {
+            parse_ok(&format!("{}();", name));
+            parse_ok(&format!("{} = 1;", name));
+            parse_ok(&format!("{} += 2;", name));
+        }
+    }
+
+    #[test]
+    fn postfix_inc_dec_and_unary_plus()
+    {
+        let inc_msg = concat!(
+            "the postfix increment operator (i.e. i++) is not supported, ",
+            "use prefix increment (i.e. ++i) instead."
+        );
+        let dec_msg = concat!(
+            "the postfix decrement operator (i.e. i--) is not supported, ",
+            "use prefix decrement (i.e. --i) instead."
+        );
+
+        parse_fails_with("i++;", inc_msg);
+        parse_fails_with("let x = i++;", inc_msg);
+        parse_fails_with("a.b++;", inc_msg);
+        parse_fails_with("i--;", dec_msg);
+        parse_fails_with("let x = i--;", dec_msg);
+        parse_fails_with("a[0]--;", dec_msg);
+
+        // Unary plus only folds numeric literals
+        assert_expr_parses_as("+3", "3");
+        assert_expr_parses_as("+3.5", "3.5");
+        assert_expr_parses_as("-+3", "-3");
+        let plus_msg = "unary plus operator applied to non-constant value";
+        parse_fails_with("let x = +a;", plus_msg);
+        parse_fails_with("let x = +(1 + 2);", plus_msg);
+        parse_fails_with("let x = +true;", plus_msg);
+    }
+
+    #[test]
+    fn compound_assign_ops()
+    {
+        let ops = ["=", "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|=", "<<=", ">>="];
+        let expr_msg = "assignment is a statement and cannot be used as an expression";
+
+        for op in ops {
+            parse_ok(&format!("x {} 1;", op));
+            parse_ok(&format!("x{}1;", op));
+            parse_fails_with(&format!("let b = (a {} 1);", op), expr_msg);
+            parse_fails_with(&format!("f(a {} 1);", op), expr_msg);
+        }
+
+        // Split operators with whitespace must not parse as compound assignments
+        parse_fails("x + = 1;");
+        parse_fails("x << = 1;");
+        parse_fails("x >> = 1;");
+    }
+
+    #[test]
+    fn incomplete_and_boundary_errors()
+    {
+        // Ternary precedence and incomplete ternaries
+        assert_expr_parses_as("1 + a ? b : c", "((1 + a) ? b : c)");
+        parse_fails("let x = a ? b;");
+        parse_fails("let x = a ? b :;");
+        parse_fails("let x = a ? : c;");
+        parse_fails("let x = a ? b = 1 : c;");
+
+        // Unterminated delimiters and missing operands
+        for src in [
+            "let x = (1 + 2;",
+            "let x = [1, 2;",
+            "let x = { a: 1;",
+            "let x = #[.u8 1;",
+            "fun f(a, b",
+            "fun f() {",
+            "class C {",
+            "let f = |a, b",
+            "let x = a +;",
+            "let x = !;",
+        ] {
+            parse_fails(src);
+        }
+
+        // Class init method requires self
+        parse_fails_with(
+            "class Foo { init() {} }",
+            "the init method must have a `self` parameter",
+        );
+
+        // Call argument and parameter limits
+        let too_many_args = (0..255).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
+        parse_fails_with(
+            &format!("f({});", too_many_args),
+            "too many arguments in function call",
+        );
+
+        let too_many_params = (0..256).map(|i| format!("p{}", i)).collect::<Vec<_>>().join(", ");
+        parse_fails_with(
+            &format!("fun f({}) {{}}", too_many_params),
+            "too many function parameters",
+        );
+        parse_fails_with(
+            &format!("let f = |{}| 0;", too_many_params),
+            "too many function parameters",
+        );
+    }
 }

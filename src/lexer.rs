@@ -1284,4 +1284,133 @@ mod tests
     {
         SrcPos::new(MAX_FILES, 1, 1);
     }
+
+    #[test]
+    fn check_chars_word_boundaries()
+    {
+        // Printable ASCII boundaries (0x20 space and 0x7E '~') across 8-byte chunks
+        for len in 0..=24 {
+            let s: String = (0..len).map(|i| if i % 2 == 0 { ' ' } else { '~' }).collect();
+            assert!(Lexer::from_string(s, "src").is_ok(), "len={}", len);
+        }
+
+        // Reject forbidden bytes/chars at every offset 0..=16 (both 8-byte chunks
+        // and trailing bytes) and verify exact reported column
+        let bad_cases: &[(&str, &str)] = &[
+            ("\x00", "a"),
+            ("\x1F", "a"),
+            ("\x7F", "a"),
+            ("\r", "a"),
+            ("\r", ""),
+            ("\u{0085}", "a"),
+            ("\u{202E}", "a"),
+            ("\u{FEFF}", "a"),
+        ];
+
+        for prefix_len in 0..=16 {
+            let prefix = "a".repeat(prefix_len);
+            for &(bad, suffix) in bad_cases {
+                // Skip BOM at byte 0 (a leading BOM is stripped, not rejected)
+                if prefix_len == 0 && bad == "\u{FEFF}" {
+                    continue;
+                }
+                let src = format!("{}{}{}", prefix, bad, suffix);
+                let err = Lexer::from_string(src.clone(), "src").unwrap_err();
+                assert_eq!(
+                    (err.pos.line_no(), err.pos.col_no()),
+                    (1, (prefix_len + 1) as u32),
+                    "prefix_len={} bad={:?}",
+                    prefix_len,
+                    bad
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn from_string_bom_and_positions()
+    {
+        let mut lex = Lexer::from_string("\u{FEFF}let x = 1;".to_owned(), "src").unwrap();
+        assert_eq!((lex.line_no, lex.col_no), (1, 1));
+        assert!(lex.match_keyword("let").unwrap());
+        assert_eq!((lex.line_no, lex.col_no), (1, 4));
+        lex.eat_ws().unwrap();
+        assert_eq!(lex.parse_ident().unwrap(), "x");
+
+        // Error position after a leading BOM must ignore the 3 BOM bytes
+        let err = Lexer::from_string("\u{FEFF}abc\x7Fdef".to_owned(), "src").unwrap_err();
+        assert_eq!((err.pos.line_no(), err.pos.col_no()), (1, 4));
+
+        // Only a single leading BOM is stripped; a second one is rejected at (1, 1)
+        let err = Lexer::from_string("\u{FEFF}\u{FEFF}x".to_owned(), "src").unwrap_err();
+        assert_eq!((err.pos.line_no(), err.pos.col_no()), (1, 1));
+    }
+
+    #[test]
+    fn comments_and_whitespace_positions()
+    {
+        // Single-line comment at EOF without a trailing newline (ASCII and UTF-8)
+        let mut lex = Lexer::new("x // hi", "src").unwrap();
+        assert_eq!(lex.parse_ident().unwrap(), "x");
+        lex.eat_ws().unwrap();
+        assert!(lex.eof());
+        assert_eq!((lex.line_no, lex.col_no), (1, 8));
+
+        let mut lex = Lexer::new("x // 日本", "src").unwrap();
+        assert_eq!(lex.parse_ident().unwrap(), "x");
+        lex.eat_ws().unwrap();
+        assert!(lex.eof());
+        assert_eq!((lex.line_no, lex.col_no), (1, 8));
+
+        // Nested multi-line comments with newlines keep line/col exact
+        let mut lex = Lexer::new("a /* outer\n/* inner */\n */ b", "src").unwrap();
+        assert_eq!(lex.parse_ident().unwrap(), "a");
+        lex.eat_ws().unwrap();
+        assert_eq!((lex.line_no, lex.col_no), (3, 5));
+        assert_eq!(lex.parse_ident().unwrap(), "b");
+
+        // Unterminated multi-line comments
+        for src in ["/* abc", "/* /* nested */"] {
+            let mut lex = Lexer::new(src, "src").unwrap();
+            let err = lex.eat_ws().unwrap_err();
+            assert_eq!(err.msg, "unexpected end of input inside multi-line comment");
+        }
+
+        // Indentation, CRLF, and bare '/' operator
+        let mut lex = Lexer::new("a\n    b\r\n\tc / d", "src").unwrap();
+        assert_eq!(lex.parse_ident().unwrap(), "a");
+        lex.eat_ws().unwrap();
+        assert_eq!((lex.line_no, lex.col_no), (2, 5));
+        assert_eq!(lex.parse_ident().unwrap(), "b");
+        lex.eat_ws().unwrap();
+        assert_eq!((lex.line_no, lex.col_no), (3, 2));
+        assert_eq!(lex.parse_ident().unwrap(), "c");
+        lex.eat_ws().unwrap();
+        assert_eq!(lex.peek_ch(), '/');
+        assert_eq!((lex.line_no, lex.col_no), (3, 4));
+    }
+
+    #[test]
+    fn string_escapes_and_errors()
+    {
+        assert_eq!(
+            lex_str("\"\\\\\\'\\\"\\t\\r\\n\\0\\x41\\u{1F600}\"").unwrap(),
+            "\\'\"\t\r\n\0A\u{1F600}"
+        );
+
+        // Unterminated strings and unknown escapes
+        assert!(lex_str("\"abc").is_err());
+        assert!(lex_str("\"abc\\\"").is_err());
+        assert!(lex_str("\"\\q\"").is_err());
+
+        let mut lex = Lexer::new("'unterminated", "src").unwrap();
+        assert!(lex.parse_str('\'').is_err());
+
+        // Line/col after multiline string
+        let mut lex = Lexer::new("\"a\nb\nc\" x", "src").unwrap();
+        assert_eq!(lex.parse_str('"').unwrap(), "a\nb\nc");
+        lex.eat_ws().unwrap();
+        assert_eq!((lex.line_no, lex.col_no), (3, 4));
+        assert_eq!(lex.parse_ident().unwrap(), "x");
+    }
 }
