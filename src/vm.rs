@@ -1771,6 +1771,88 @@ impl Actor
         self.report_error("", &format!("uncaught exception: {}", val_str), Some(throw_pc));
     }
 
+    /// Unwind a runtime error to the innermost catch handler, returning the
+    /// handler's `(bp, pc)`, or report the diagnostic with backtrace and exit.
+    #[cold]
+    #[inline(never)]
+    fn unwind_error(
+        &mut self,
+        insn_name: &str,
+        msg: &str,
+        this_pc: usize,
+        mut bp: usize,
+    ) -> (usize, usize)
+    {
+        match self.find_catch_handler(this_pc) {
+            Some((target_idx, handler)) => {
+                while self.frames.len() - 1 > target_idx {
+                    let frame = self.frames.pop().unwrap();
+                    self.stack.resize(frame.prev_top, Value::FIXNUM_ZERO);
+                    bp = frame.prev_bp;
+                }
+
+                let err_val = self.alloc_error(msg, this_pc);
+                if let Some(reg) = handler.catch_reg {
+                    self.stack[bp + reg as usize] = err_val;
+                }
+
+                (bp, handler.handler_pc)
+            }
+
+            None => {
+                self.report_error(insn_name, msg, Some(this_pc));
+            }
+        }
+    }
+
+    /// Take the error message from a failed `HostResult` and unwind it out of line.
+    #[cold]
+    #[inline(never)]
+    fn unwind_host_err(
+        &mut self,
+        insn_name: &str,
+        res: HostResult,
+        this_pc: usize,
+        bp: usize,
+    ) -> (usize, usize)
+    {
+        let msg = res.take_msg();
+        self.unwind_error(insn_name, &msg, this_pc, bp)
+    }
+
+    /// Format an error message lazily out of line and unwind it, keeping
+    /// `format!` and `String` drop glue out of `Actor::call`.
+    #[cold]
+    #[inline(never)]
+    fn unwind_error_with<F: FnOnce() -> String>(
+        &mut self,
+        insn_name: &str,
+        this_pc: usize,
+        bp: usize,
+        make_msg: F,
+    ) -> (usize, usize)
+    {
+        let msg = make_msg();
+        self.unwind_error(insn_name, &msg, this_pc, bp)
+    }
+
+    /// Out-of-bounds indexing error helper (keeps formatting out of `Actor::call`).
+    #[cold]
+    #[inline(never)]
+    fn unwind_index_error(
+        &mut self,
+        insn_name: &str,
+        type_name: &str,
+        idx: Value,
+        len: usize,
+        this_pc: usize,
+        bp: usize,
+    ) -> (usize, usize)
+    {
+        let msg = format!("index {:?} out of bounds for {} of length {}", idx, type_name, len);
+        self.unwind_error(insn_name, &msg, this_pc, bp)
+    }
+
     /// Call and execute a function in this actor
     pub fn call(&mut self, fun: Value, args: &[Value]) -> Value
     {
@@ -1841,15 +1923,17 @@ impl Actor
         }
 
         // Take the value out of a `HostResult`, whether it came from a
-        // slow path, a host call or a field access. A failure has nowhere
-        // to propagate to from here, so it is reported against the
-        // instruction that caused it and ends the program
+        // slow path, a host call or a field access. Errors are unwound
+        // out of line so `Actor::call` carries no `String` drop glue.
         macro_rules! unwrap_result {
             ($insn_name: literal, $res: expr) => {{
                 let res = $res;
 
                 if res.is_err() {
-                    error!($insn_name, "{}", res.take_msg());
+                    let (new_bp, new_pc) = self.unwind_host_err($insn_name, res, pc - 1, bp);
+                    bp = new_bp;
+                    pc = new_pc;
+                    continue;
                 }
 
                 res.value()
@@ -2081,64 +2165,52 @@ impl Actor
             let this_pc = pc;
             pc = unsafe { pc.unchecked_add(1) };
 
-            // Handle a runtime error: if an enclosing catch handler exists,
-            // unwind to it and pass an `Error` instance; otherwise print the
-            // diagnostic with a full stack trace and terminate.
-            //
-            // Defined here rather than above the loop so that it can name
-            // `this_pc`, which is where the error happened: a macro body
-            // resolves locals where the macro is written, not where it is
-            // invoked
+            // Handle a runtime error out of line so `format!`, frame
+            // unwinding, and `String` drop glue stay out of `Actor::call`.
             macro_rules! error {
-                ($insn_name: literal, $format_str:literal $(, $arg:expr)* $(,)?) => {{
-                    std::hint::cold_path();
-
-                    // The message is formatted first because the arguments
-                    // may need to borrow the actor
-                    let msg = format!($format_str $(, $arg)*);
-
-                    match self.find_catch_handler(this_pc) {
-                        Some((target_idx, handler)) => {
-                            while self.frames.len() - 1 > target_idx {
-                                let frame = self.frames.pop().unwrap();
-                                self.stack.resize(frame.prev_top, Value::FIXNUM_ZERO);
-                                bp = frame.prev_bp;
-                            }
-
-                            let err_val = self.alloc_error(&msg, this_pc);
-                            if let Some(reg) = handler.catch_reg {
-                                set_reg!(reg, err_val);
-                            }
-
-                            // Continue execution at the exception handler
-                            pc = handler.handler_pc;
-                            continue 'exec;
-                        }
-
-                        None => {
-                            self.report_error($insn_name, &msg, Some(this_pc));
-                        }
-                    }
+                ($insn_name: literal, $msg: literal) => {{
+                    let (new_bp, new_pc) = self.unwind_error($insn_name, $msg, this_pc, bp);
+                    bp = new_bp;
+                    pc = new_pc;
+                    continue 'exec;
                 }};
 
-                ($format_str:literal $(, $arg:expr)* $(,)?) => {
-                    error!("", $format_str $(, $arg)*)
+                ($insn_name: literal, $format_str: literal, $($arg: expr),+ $(,)?) => {{
+                    let (new_bp, new_pc) = self.unwind_error_with(
+                        $insn_name,
+                        this_pc,
+                        bp,
+                        move || format!($format_str, $($arg),+),
+                    );
+                    bp = new_bp;
+                    pc = new_pc;
+                    continue 'exec;
+                }};
+
+                ($msg: literal) => {
+                    error!("", $msg)
+                };
+
+                ($format_str: literal, $($arg: expr),+ $(,)?) => {
+                    error!("", $format_str, $($arg),+)
                 };
             }
 
             // Report an index that fell outside the array or bytearray it
-            // was applied to. Marked cold so that the length it reports,
-            // and the message it builds, are sunk away from the indexing
-            // instructions, which are among the hottest here
+            // was applied to, out of line.
             macro_rules! index_error {
                 ($insn_name: literal, $type_name: literal, $idx: expr, $len: expr) => {{
-                    std::hint::cold_path();
-
-                    error!(
+                    let (new_bp, new_pc) = self.unwind_index_error(
                         $insn_name,
-                        "index {:?} out of bounds for {} of length {}",
-                        $idx, $type_name, $len
+                        $type_name,
+                        $idx,
+                        $len,
+                        this_pc,
+                        bp,
                     );
+                    bp = new_bp;
+                    pc = new_pc;
+                    continue 'exec;
                 }};
             }
 
@@ -3009,9 +3081,10 @@ impl Actor
                         push_frame!(fun_val, opnds.start_reg, entry.entry_pc, entry.frame_size);
                     } else {
                         // Symbol resolution rejects this, so it should not happen
+                        let class_name = self.get_class_name(class_id);
                         error!(
                             "class `{}` has no init method and cannot be instantiated",
-                            self.get_class_name(class_id),
+                            class_name,
                         );
                     }
                 }
