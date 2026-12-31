@@ -1332,16 +1332,24 @@ fn gen_bin_op(
     }
 
     // And with a constant mask folds into the instruction when the mask is
-    // a single run of bits, which is what every mask worth folding is
+    // a single run of bits. Bitwise `&` is commutative, so a constant mask
+    // on either side folds.
     if *op == BitAnd {
-        let run = const_value(rhs, cg.actor)
+        let mask_side = const_value(rhs, cg.actor)
             .filter(|v| v.is_fixnum())
-            .and_then(|v| bit_run(v.as_fixnum()));
+            .and_then(|v| bit_run(v.as_fixnum()))
+            .map(|(lo, len)| (lhs, lo, len))
+            .or_else(|| {
+                const_value(lhs, cg.actor)
+                    .filter(|v| v.is_fixnum())
+                    .and_then(|v| bit_run(v.as_fixnum()))
+                    .map(|(lo, len)| (rhs, lo, len))
+            });
 
-        if let Some((lo, len)) = run {
+        if let Some((val_expr, lo, len)) = mask_side {
             // A constant shift feeding the mask folds in as well, which is
             // what pulling a field out of a packed word looks like
-            let shifted = match lhs.expr.as_ref() {
+            let shifted = match val_expr.expr.as_ref() {
                 Expr::Binary { op: RShift, lhs: inner, rhs: amount } => {
                     const_value(amount, cg.actor)
                         .filter(|v| v.is_fixnum())
@@ -1357,7 +1365,7 @@ fn gen_bin_op(
 
             let a = match shifted {
                 Some((inner, _)) => inner.gen_code(fun, regs, cg, None)?,
-                None => lhs.gen_code(fun, regs, cg, None)?,
+                None => val_expr.gen_code(fun, regs, cg, None)?,
             };
 
             regs.free_to(top);
@@ -1399,28 +1407,34 @@ fn gen_bin_op(
         }
     }
 
-    // If the rhs is a constant integer that fits an immediate operand
-    if let Some(imm) = const_value(rhs, cg.actor).filter(|v| v.is_fixnum()) {
-        let imm: Result<i16, _> = imm.as_fixnum().try_into();
-
-        if let Ok(imm) = imm {
-            let build = match op {
-                Add => Some(Insn::add_imm16 as fn(u16, u16, i16) -> Insn),
-                Sub => Some(Insn::sub_imm16 as fn(u16, u16, i16) -> Insn),
-                Mul => Some(Insn::mul_imm16 as fn(u16, u16, i16) -> Insn),
-                _ => None,
-            };
-
-            if let Some(build) = build {
-                let top = regs.top();
-                let a = lhs.gen_code(fun, regs, cg, None)?;
-                regs.free_to(top);
-
-                let d = match dst { Some(dst) => dst, None => regs.alloc() };
-                cg.push_insn(build(d, a, imm));
-                return Ok(d);
-            }
+    // Fold a small integer constant into add_imm16 / sub_imm16 / mul_imm16.
+    // Add and Mul are commutative for integer constants, so a constant on
+    // the left folds as well (constants have no side effects).
+    let imm_form = if let Some(imm) = as_imm16(rhs, cg.actor) {
+        match op {
+            Add => Some((Insn::add_imm16 as fn(u16, u16, i16) -> Insn, lhs, imm)),
+            Sub => Some((Insn::sub_imm16 as fn(u16, u16, i16) -> Insn, lhs, imm)),
+            Mul => Some((Insn::mul_imm16 as fn(u16, u16, i16) -> Insn, lhs, imm)),
+            _ => None,
         }
+    } else if let Some(imm) = as_imm16(lhs, cg.actor) {
+        match op {
+            Add => Some((Insn::add_imm16 as fn(u16, u16, i16) -> Insn, rhs, imm)),
+            Mul => Some((Insn::mul_imm16 as fn(u16, u16, i16) -> Insn, rhs, imm)),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    if let Some((build, operand, imm)) = imm_form {
+        let top = regs.top();
+        let a = operand.gen_code(fun, regs, cg, None)?;
+        regs.free_to(top);
+
+        let d = match dst { Some(dst) => dst, None => regs.alloc() };
+        cg.push_insn(build(d, a, imm));
+        return Ok(d);
     }
 
     let top = regs.top();

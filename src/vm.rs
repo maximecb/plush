@@ -3923,6 +3923,20 @@ mod tests
     }
 
     #[test]
+    fn left_const_folding()
+    {
+        // Commutative left-hand integer constants fold into imm / bit_and_mask / rshift_mask
+        eval_eq("let x = 7; return 10 + x;", Value::fixnum(17));
+        eval_eq("let x = 7; return 3 * x;", Value::fixnum(21));
+        eval_eq("let x = 7; return 10 - x;", Value::fixnum(3));
+        eval_eq("let x = 2.5; return 1 + x == 3.5;", Value::TRUE);
+        eval_eq("let x = 2.5; return 2 * x == 5.0;", Value::TRUE);
+        eval_eq("let x = 0x1234; return 0xFF & x;", Value::fixnum(0x34));
+        eval_eq("let x = 0x1234; return 0xFF & (x >> 8);", Value::fixnum(0x12));
+        eval_eq("let x = 1 << 62; return (0xFF & x) == 0;", Value::TRUE);
+    }
+
+    #[test]
     fn strings()
     {
         eval_eq("return ''.len;", Value::fixnum(0));
