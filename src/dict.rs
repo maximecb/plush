@@ -239,6 +239,55 @@ impl Dict {
         self.get_slot(key).is_occupied()
     }
 
+    /// Remove a key and return its value, or None if not present.
+    /// Subsequent entries in the same probe cluster are shifted back to
+    /// close the hole, so lookups stay valid without tombstones
+    pub fn remove(&mut self, key: Value) -> Option<Value> {
+        debug_assert!(Self::is_valid_key(key));
+
+        let table = table_slice_mut(self.table);
+        let mask = table.len() - 1;
+        let mut hole = hash_key(key) as usize & mask;
+
+        loop {
+            let slot_key = table[hole].key;
+
+            if slot_key.is_undef() {
+                return None;
+            }
+
+            if slot_key == key {
+                break;
+            }
+
+            hole = (hole + 1) & mask;
+        }
+
+        let removed = table[hole].val;
+        let mut pos = (hole + 1) & mask;
+
+        // Pull forward any displaced entry whose home slot precedes the
+        // hole in the cluster, keeping every probe chain contiguous
+        while table[pos].is_occupied() {
+            let home = hash_key(table[pos].key) as usize & mask;
+            let dist_hole = hole.wrapping_sub(home) & mask;
+            let dist_pos = pos.wrapping_sub(home) & mask;
+
+            if dist_hole < dist_pos {
+                table[hole] = table[pos];
+                hole = pos;
+            }
+
+            pos = (pos + 1) & mask;
+        }
+
+        table[hole] = TableSlot::EMPTY;
+        let len = self.len();
+        set_fixed_len(self.block(), len - 1);
+
+        Some(removed)
+    }
+
     /// Keys of the entries held, in table order
     pub fn keys(&self) -> impl Iterator<Item = Value> + '_ {
         table_slice(self.table).iter()
@@ -493,5 +542,53 @@ mod tests
         assert!(!Dict::is_valid_key(Value::TRUE));
         assert!(!Dict::is_valid_key(Value::UNDEF));
         assert!(!Dict::is_valid_key(Dict::with_capacity(0, &mut alloc)));
+    }
+
+    /// Backward-shift deletion must keep every remaining entry in a
+    /// probe cluster reachable, including across table wrap-around,
+    /// without leaving tombstones that cause unbounded growth
+    #[test]
+    fn remove_preserves_clusters_and_capacity()
+    {
+        let mut alloc = Alloc::new();
+        let dict = Dict::with_capacity(8, &mut alloc);
+        let d = dict.as_dict();
+
+        // Populate to high load to force collisions and wrap-around
+        for i in 0..500 {
+            d.set(Value::fixnum(i), Value::fixnum(i * 10), &mut alloc);
+        }
+        assert_eq!(d.len(), 500);
+
+        // Remove in an order that creates holes inside probe clusters
+        for i in (0..500).step_by(2) {
+            assert_eq!(d.remove(Value::fixnum(i)), Some(Value::fixnum(i * 10)));
+            assert_eq!(d.remove(Value::fixnum(i)), None);
+        }
+        assert_eq!(d.len(), 250);
+
+        for i in 0..500 {
+            if i % 2 == 0 {
+                assert_eq!(d.get(Value::fixnum(i)), None);
+            } else {
+                assert_eq!(d.get(Value::fixnum(i)), Some(Value::fixnum(i * 10)));
+            }
+        }
+
+        // Repeated insert/remove churn must not grow the table
+        let cap_before = d.capacity();
+        for i in 1000..5000 {
+            d.set(Value::fixnum(i), Value::fixnum(i), &mut alloc);
+            assert_eq!(d.remove(Value::fixnum(i)), Some(Value::fixnum(i)));
+        }
+        assert_eq!(d.len(), 250);
+        assert_eq!(d.capacity(), cap_before);
+
+        // Remove the rest and verify the table is completely empty
+        for i in (1..500).step_by(2) {
+            assert_eq!(d.remove(Value::fixnum(i)), Some(Value::fixnum(i * 10)));
+        }
+        assert_eq!(d.len(), 0);
+        assert_eq!(d.keys().count(), 0);
     }
 }

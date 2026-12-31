@@ -150,3 +150,106 @@ for (let var i = 0; i < 10; ++i)
     int_counts[i % 3] = int_counts.get_or(i % 3, 0) + 1;
 }
 assert(int_counts[0] == 4 && int_counts[1] == 3 && int_counts[2] == 3);
+
+// remove() removes a key and returns its value
+let rem = { a: 1, b: 2, c: nil };
+assert(rem.remove('a') == 1);
+assert(!rem.has('a'));
+assert(rem.len == 2);
+assert(rem.remove('c') == nil);
+assert(!rem.has('c'));
+assert(rem.len == 1);
+assert(rem.keys().len == 1 && rem.keys()[0] == 'b');
+
+// Re-inserting a removed key works normally
+rem['a'] = 10;
+assert(rem['a'] == 10 && rem.len == 2);
+
+// Removing integer and boxed-integer keys, distinct from string keys
+let rem_mixed = {};
+rem_mixed[0] = 'zero';
+rem_mixed[1] = 'int_one';
+rem_mixed['1'] = 'str_one';
+rem_mixed[i64_max] = 'max';
+assert(rem_mixed.remove(0) == 'zero');
+assert(!rem_mixed.has(0));
+assert(rem_mixed.remove(1) == 'int_one');
+assert(!rem_mixed.has(1));
+assert(rem_mixed.has('1') && rem_mixed['1'] == 'str_one');
+assert(rem_mixed.remove(i64_max) == 'max');
+assert(!rem_mixed.has(i64_max));
+assert(rem_mixed.len == 1);
+
+// Removing many keys from a populated dict preserves all remaining entries
+let bulk = {};
+for (let var i = 0; i < 300; ++i)
+{
+    bulk[i] = i * 3;
+    bulk['k' + i.to_s()] = -i;
+}
+assert(bulk.len == 600);
+for (let var i = 0; i < 300; i = i + 2)
+{
+    assert(bulk.remove(i) == i * 3);
+    assert(bulk.remove('k' + i.to_s()) == -i);
+}
+assert(bulk.len == 300);
+for (let var i = 0; i < 300; ++i)
+{
+    if (i % 2 == 0) {
+        assert(!bulk.has(i));
+        assert(!bulk.has('k' + i.to_s()));
+    } else {
+        assert(bulk[i] == i * 3);
+        assert(bulk['k' + i.to_s()] == -i);
+    }
+}
+
+// Removing a missing key or an invalid key type throws an Error
+let var caught_missing = false;
+try {
+    rem.remove('missing');
+} catch (e) {
+    assert(e instanceof Error);
+    caught_missing = true;
+}
+assert(caught_missing);
+
+let var caught_empty = false;
+try {
+    let empty = {};
+    empty.remove(0);
+} catch (e) {
+    assert(e instanceof Error);
+    caught_empty = true;
+}
+assert(caught_empty);
+
+let var caught_invalid = false;
+try {
+    rem.remove(1.0);
+} catch (e) {
+    assert(e instanceof Error);
+    caught_invalid = true;
+}
+assert(caught_invalid);
+
+// Removing a key after GC runs keeps heap and table consistent
+let gc_dict = {};
+for (let var i = 0; i < 100; ++i)
+{
+    gc_dict['key_' + i.to_s()] = [i, i + 1];
+}
+$gc_collect();
+for (let var i = 0; i < 50; ++i)
+{
+    let v = gc_dict.remove('key_' + i.to_s());
+    assert(v[0] == i && v[1] == i + 1);
+}
+$gc_collect();
+assert(gc_dict.len == 50);
+for (let var i = 50; i < 100; ++i)
+{
+    let v = gc_dict['key_' + i.to_s()];
+    assert(v[0] == i && v[1] == i + 1);
+}

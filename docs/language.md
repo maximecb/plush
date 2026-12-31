@@ -576,6 +576,7 @@ $println(rng.int(0, 100));
     -   `has(key)`: Check if the dictionary contains this key.
     -   `get_or(key, default)`: Get the value for this key, or `default` if the key is missing.
     -   `keys()`: Get a new array of the dictionary's keys, in no particular order.
+    -   `remove(key)`: Removes the entry for `key` and returns its value. Errors if the key is not present.
 -   **Function**
     -   `dump_bytecode()`: Print the bytecode this function compiled to, as a debugging aid.
 

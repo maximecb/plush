@@ -658,6 +658,18 @@ pub(crate) fn dict_keys(actor: &mut Actor, mut d: Value) -> HostResult
     array.into()
 }
 
+pub(crate) fn dict_remove(_actor: &mut Actor, d: Value, key: Value) -> HostResult
+{
+    let d = unwrap_dict!(d);
+    if !Dict::is_valid_key(key) {
+        error!("{}", Dict::invalid_key_msg(key));
+    }
+    match d.remove(key) {
+        Some(val) => val.into(),
+        None => error!("key {} not found in dict", Dict::key_repr(key)),
+    }
+}
+
 pub(crate) fn fun_dump_bytecode(actor: &mut Actor, f: Value) -> HostResult
 {
     let dump = match actor.dump_fun_bytecode(f) {
@@ -759,6 +771,7 @@ pub fn get_method(val: Value, method_name: &str) -> Option<HostFnId>
         (Type::Dict, "has") => dict_has,
         (Type::Dict, "get_or") => dict_get_or,
         (Type::Dict, "keys") => dict_keys,
+        (Type::Dict, "remove") => dict_remove,
 
         (Type::Fun, "dump_bytecode") => fun_dump_bytecode,
         (Type::Closure, "dump_bytecode") => fun_dump_bytecode,
