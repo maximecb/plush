@@ -567,15 +567,22 @@ impl StmtBox
                         }
                     }
 
-                    Expr::Member { field, .. } => {
-                        if let Some(class) = prog.classes.get_mut(&fun.class_id) {
-                            class.reg_field(field);
+                    Expr::Member { base, field } => {
+                        // Only register a field on the enclosing class when
+                        // assigning to its own receiver (arg 0), not to
+                        // another object or dict
+                        if let Expr::Ref { decl: Decl::Arg { idx: 0, src_fun }, .. } = base.expr.as_ref() {
+                            if *src_fun == fun.id {
+                                if let Some(class) = prog.classes.get_mut(&fun.class_id) {
+                                    class.reg_field(field);
 
-                            if class.fields.len() > u16::MAX.into() {
-                                return ParseError::with_pos(
-                                    &format!("too many fields in class `{}`", class.name),
-                                    &self.pos
-                                );
+                                    if class.fields.len() > u16::MAX.into() {
+                                        return ParseError::with_pos(
+                                            &format!("too many fields in class `{}`", class.name),
+                                            &self.pos
+                                        );
+                                    }
+                                }
                             }
                         }
                     }
@@ -1099,6 +1106,34 @@ mod tests
         succeeds("class A { init(self, x) {} } class B extends A {} B(1);");
         fails("class A { init(self, x) {} } class B extends A {} B();");
         succeeds("class B extends A {} class A { init(self) {} } B();");
+    }
+
+    #[test]
+    fn class_field_registration()
+    {
+        let src = concat!(
+            "class Other { init(self) { self.other_field = 1; } }",
+            "class Foo {",
+            "    init(self, o, d) {",
+            "        self.own = 1;",
+            "        o.other_field = 2;",
+            "        d.dict_key = 3;",
+            "    }",
+            "    custom_recv(me) {",
+            "        me.extra = 4;",
+            "    }",
+            "}",
+        );
+
+        let mut input = Lexer::new(src, "src").unwrap();
+        let mut prog = parse_program(&mut input).unwrap();
+        prog.resolve_syms().unwrap();
+
+        let foo = prog.classes.values().find(|c| c.name == "Foo").unwrap();
+        assert!(foo.fields.contains_key("own"));
+        assert!(foo.fields.contains_key("extra"));
+        assert!(!foo.fields.contains_key("other_field"));
+        assert!(!foo.fields.contains_key("dict_key"));
     }
 
     #[test]
