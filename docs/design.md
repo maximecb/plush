@@ -95,6 +95,27 @@ also enables simpler program analysis, because we don't have to assume that ever
 host call can have random side effects. This design choice offers many benefits
 in terms of both performance and implementation simplicity.
 
+Host functions also cannot be used as first-class values: a `$foo` host function
+must be called directly (`$foo(...)`), and attempting to store it in a variable
+or pass it as an argument is a compile-time error (non-function host constants
+such as `$MAIN_UNIT` can still be used as values). Because host functions never
+exist as runtime values, indirect calls can never invoke a host function behind
+the scenes. Every host call is statically visible at its call site, gets its
+arity checked at compile time, and compiles directly to a `call_host`
+instruction. This keeps the VM simpler and makes static analysis and auditing
+of host calls straightforward.
+
+For the same reason, capability-gated host functions must remain explicit
+`$foo(...)` calls and cannot be exposed as class methods. Some methods on core
+types (such as `Array.push` or `String.split`) are backed by host functions,
+but only for ungated, non-security-sensitive operations. Because Plush is
+dynamically typed, method calls like `x.read()` are dispatched based on the
+runtime type of the receiver. If security-sensitive operations were methods,
+any dynamic method call could potentially exercise a capability, undermining
+static visibility and auditing of which capabilities a program or module uses.
+Keeping gated operations as explicit `$` host calls makes every privileged
+operation obvious in source code and easy to inspect statically.
+
 ## Sandboxing and Security
 
 In terms of sandboxing, Plush currently places a number of limits on which files

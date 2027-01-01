@@ -7,7 +7,7 @@
 //!   x00         fixnum, 62-bit signed integer, stored as n << 2
 //!   001         pointer compared by identity: Object Array ByteArray Dict Closure Cell
 //!   011         pointer compared by value:    Str Int64 Float64
-//!   101         immediate: nil true false undef Fun Class HostFn Handle
+//!   101         immediate: nil true false undef Fun Class Handle
 //!   x10         flonum (see below)
 //!   111         reserved
 //! ```
@@ -60,8 +60,6 @@
 //! # Assumptions
 //!
 //! - Heap blocks are 8-byte aligned (`alloc::ALIGN`), leaving 3 low bits.
-//! - Host functions are held as a table index, not a pointer, so that the
-//!   whole value fits the immediate range an instruction can carry.
 //! - A heap pointer is never null, so no tagged word collides with an
 //!   immediate or with `nil`.
 //! - Accessors hand out references into the heap. The collector moves
@@ -74,8 +72,6 @@ use crate::ast::{ClassId, FunId};
 use crate::bytearray::ByteArray;
 use crate::closure::Closure;
 use crate::dict::Dict;
-use crate::host::{HostFn, HostFnId, NUM_HOST_FNS};
-use std::mem::transmute;
 use crate::object::Object;
 use crate::str::Str;
 
@@ -105,7 +101,6 @@ const IMM_FALSE: u64 = 0x15;
 const IMM_TRUE: u64 = 0x1D;
 const IMM_FUN: u64 = 0x25;
 const IMM_CLASS: u64 = 0x2D;
-const IMM_HOSTFN: u64 = 0x35;
 const BOOL_BIT: u64 = 0x08;
 
 /// Marks a failed call rather than a language-level value, see `Value::ERR`
@@ -180,7 +175,6 @@ pub enum Type
     Cell,
     Fun,
     Class,
-    HostFn,
     Handle,
 }
 
@@ -385,39 +379,6 @@ impl Value
     pub fn to_class(self) -> Option<ClassId>
     {
         if self.is_class() { Some(self.as_class()) } else { None }
-    }
-
-    /// Host functions are held by table index rather than by pointer, so
-    /// that the whole value fits in the immediate range an instruction
-    /// can carry
-    #[inline(always)]
-    pub fn host_fn(id: HostFnId) -> Value
-    {
-        Value(((id as u64) << IMM_SHIFT) | IMM_HOSTFN)
-    }
-
-    #[inline(always)]
-    pub fn is_host_fn(self) -> bool { self.0 as u8 as u64 == IMM_HOSTFN }
-
-    #[inline(always)]
-    pub fn as_host_fn_id(self) -> HostFnId
-    {
-        debug_assert!(self.is_host_fn());
-        let idx = (self.0 >> IMM_SHIFT) as u16;
-        debug_assert!((idx as usize) < NUM_HOST_FNS);
-        unsafe { transmute(idx) }
-    }
-
-    #[inline(always)]
-    pub fn as_host_fn(self) -> &'static HostFn
-    {
-        self.as_host_fn_id().get()
-    }
-
-    #[inline(always)]
-    pub fn to_host_fn(self) -> Option<&'static HostFn>
-    {
-        if self.is_host_fn() { Some(self.as_host_fn()) } else { None }
     }
 
     // Opaque resource handles
@@ -665,8 +626,7 @@ impl Value
     }
 
     /// Function a call to this value enters, whether it holds one
-    /// directly or through a closure. Host functions are not among
-    /// these: they are called through `to_host_fn` instead.
+    /// directly or through a closure.
     #[inline(always)]
     pub fn to_fun_id(self) -> Option<FunId>
     {
@@ -793,7 +753,6 @@ impl Value
                 IMM_UNDEF => Type::Undef,
                 IMM_FUN => Type::Fun,
                 IMM_CLASS => Type::Class,
-                IMM_HOSTFN => Type::HostFn,
                 IMM_HANDLE => Type::Handle,
                 _ => panic!("invalid immediate {:#x}", self.0),
             },
@@ -924,7 +883,6 @@ impl fmt::Debug for Value
             Type::String => write!(f, "{:?}", self.as_str()),
             Type::Fun => write!(f, "Fun({:?})", self.as_fun()),
             Type::Class => write!(f, "Class({:?})", self.as_class()),
-            Type::HostFn => write!(f, "HostFn({})", self.as_host_fn().name),
             Type::Handle => write!(f, "{:?}({})", self.handle_kind(), self.handle_id()),
             t => write!(f, "{:?}({:p})", t, self.heap_ptr()),
         }

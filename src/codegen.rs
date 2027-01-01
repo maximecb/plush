@@ -646,11 +646,7 @@ impl ExprBox
             Expr::True => { let d = out!(); gen_value(cg, d, Value::TRUE); d }
             Expr::False => { let d = out!(); gen_value(cg, d, Value::FALSE); d }
 
-            Expr::HostFn(f) => {
-                let d = out!();
-                gen_value(cg, d, Value::host_fn(*f));
-                d
-            }
+            Expr::HostFn(_) => unreachable!("host functions can only be called directly"),
 
             // Constants that don't fit in an immediate are boxed in the
             // heap the code is compiled for, and held by the constant

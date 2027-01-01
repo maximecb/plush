@@ -418,7 +418,7 @@ def_host_fns! {
     }
 }
 
-/// Get a host constant by name
+/// Get a non-function host constant by name.
 /// Returns an AST expression node for the constant,
 /// because we want host constants to be resolved early
 pub fn get_host_const(name: &str, fun: &Function, prog: &Program) -> Option<Expr>
@@ -432,7 +432,7 @@ pub fn get_host_const(name: &str, fun: &Function, prog: &Program) -> Option<Expr
         }
     }
 
-    HostFnId::from_name(name).map(Expr::HostFn)
+    None
 }
 
 /// Reference point for the monotonic clock, shared by all actors

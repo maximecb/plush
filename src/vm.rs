@@ -2876,12 +2876,6 @@ impl Actor
                             push_frame!(fun_val, opnds.start_reg, entry_pc, frame_size);
                             continue;
                         }
-                    } else if let Some(f) = fun_val.to_host_fn() {
-                        let base_reg = bp + opnds.start_reg as usize;
-
-                        unwrap_result!("", self.call_host(f, base_reg, opnds.argc as usize));
-
-                        continue;
                     }
 
                     let (fun_val, fun_id, entry) = resolve_callee!(fun_val, opnds.argc);

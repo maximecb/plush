@@ -746,13 +746,22 @@ impl ExprBox
             }
 
             Expr::HostConst(name) => {
-                *self.expr = match crate::host::get_host_const(&name, fun, prog) {
-                    Some(expr) => expr,
-                    None => return ParseError::with_pos(
+                if let Some(expr) = crate::host::get_host_const(name, fun, prog) {
+                    *self.expr = expr;
+                } else if crate::host::HostFnId::from_name(name).is_some() {
+                    return ParseError::with_pos(
+                        &format!(
+                            "host function `${}` cannot be used as a value, it must be called directly",
+                            name
+                        ),
+                        &self.pos
+                    );
+                } else {
+                    return ParseError::with_pos(
                         &format!("unknown host constant `{}`", name),
                         &self.pos
-                    )
-                };
+                    );
+                }
             }
 
             Expr::Ref { .. } => {}
@@ -795,7 +804,17 @@ impl ExprBox
             }
 
             Expr::Call { callee, args, .. } => {
-                callee.resolve_syms(prog, fun, env)?;
+                // Host functions are only resolved in direct callee position,
+                // never as standalone values
+                if let Expr::HostConst(name) = callee.expr.as_ref() {
+                    if let Some(host_fn_id) = crate::host::HostFnId::from_name(name) {
+                        *callee.expr = Expr::HostFn(host_fn_id);
+                    } else {
+                        callee.resolve_syms(prog, fun, env)?;
+                    }
+                } else {
+                    callee.resolve_syms(prog, fun, env)?;
+                }
 
                 match callee.expr.as_ref() {
                     // New class instance
@@ -1046,6 +1065,21 @@ mod tests
         assert_eq!(err.pos.col_no(), 1);
 
         fails("let f = $unknown_host_function;");
+
+        // Host functions cannot be used as first-class values
+        let mut input = Lexer::new("let r = $fs_read_file_utf8;", "src").unwrap();
+        let mut prog = parse_program(&mut input).unwrap();
+        let err = prog.resolve_syms().unwrap_err();
+        assert_eq!(
+            err.msg,
+            "host function `$fs_read_file_utf8` cannot be used as a value, it must be called directly"
+        );
+
+        fails("let f = $println; f(1);");
+        fails("fun apply(f, x) { f(x); } apply($println, 1);");
+        fails("let a = [$println];");
+        fails("fun f() { return $println; }");
+        fails("(true ? $println : $print)(1);");
     }
 
     #[test]
