@@ -579,7 +579,7 @@ pub fn init_runtime(prog: &mut Program)
     let mut ui_class = Class::default();
     ui_class.id = UIEVENT_ID;
     ui_class.reg_field("kind");
-    ui_class.reg_field("window_id");
+    ui_class.reg_field("window");
     ui_class.reg_field("key");
     ui_class.reg_field("button");
     ui_class.reg_field("x");
@@ -597,7 +597,7 @@ pub fn init_runtime(prog: &mut Program)
     audio_needed.id = AUDIO_NEEDED_ID;
     audio_needed.reg_field("num_samples");
     audio_needed.reg_field("num_channels");
-    audio_needed.reg_field("device_id");
+    audio_needed.reg_field("device");
     prog.reg_class(audio_needed);
 
     // AudioData
@@ -605,7 +605,7 @@ pub fn init_runtime(prog: &mut Program)
     // by the audio input callback
     let mut audio_data = Class::default();
     audio_data.id = AUDIO_DATA_ID;
-    audio_data.reg_field("device_id");
+    audio_data.reg_field("device");
     audio_data.reg_field("num_samples");
     prog.reg_class(audio_data);
 

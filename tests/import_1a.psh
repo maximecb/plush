@@ -1,4 +1,4 @@
-from ./import_1b import CONST_GLOBAL, Foo, ret_1, call_f, ret_global;
+from ./import_1b import CONST_GLOBAL, Foo, ret_1, call_f, ret_global, IN_MAIN_TOP, in_main_fn;
 
 assert(CONST_GLOBAL == 'foo');
 assert(ret_1() == 1);
@@ -12,3 +12,11 @@ class SubFoo extends Foo
 
 assert(SubFoo() instanceof Foo);
 assert(ret_global() == 1337);
+
+// $MAIN_UNIT is true throughout the main unit and false throughout imported units
+fun local_in_main() { return $MAIN_UNIT; }
+assert($MAIN_UNIT == true);
+assert(local_in_main() == true);
+assert((|| $MAIN_UNIT)() == true);
+assert(IN_MAIN_TOP == false);
+assert(in_main_fn() == false);

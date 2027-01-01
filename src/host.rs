@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::vm::{VM, Actor};
 use crate::value::*;
-use crate::ast::{Expr, Function, Program};
+use crate::ast::Expr;
 use crate::str::Str;
 use crate::*;
 
@@ -421,15 +421,11 @@ def_host_fns! {
 /// Get a non-function host constant by name.
 /// Returns an AST expression node for the constant,
 /// because we want host constants to be resolved early
-pub fn get_host_const(name: &str, fun: &Function, prog: &Program) -> Option<Expr>
+pub fn get_host_const(name: &str, in_main_unit: bool) -> Option<Expr>
 {
     // This constant is only true inside the main unit
     if name == "MAIN_UNIT" {
-        if fun.id == prog.main_fn {
-            return Some(Expr::True);
-        } else {
-            return Some(Expr::False);
-        }
+        return Some(if in_main_unit { Expr::True } else { Expr::False });
     }
 
     None

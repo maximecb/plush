@@ -24,3 +24,12 @@ export fun ret_global()
 
 // The global gets mutated when this unit is initialized
 mutable_global = 1337;
+
+export let IN_MAIN_TOP = $MAIN_UNIT;
+
+export fun in_main_fn()
+{
+    return $MAIN_UNIT;
+}
+
+assert(IN_MAIN_TOP == in_main_fn());

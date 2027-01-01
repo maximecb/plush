@@ -65,6 +65,9 @@ pub struct Env
 
     // Number of loops enclosing the current statement in the current function
     loop_depth: usize,
+
+    // Whether we are currently resolving symbols inside the main unit
+    in_main_unit: bool,
 }
 
 struct CtorCall
@@ -365,6 +368,7 @@ impl Unit
     // Resolve symbols for a regular unit
     fn resolve_syms(&mut self, prog: &mut Program, env: &mut Env) -> Result<(), ParseError>
     {
+        env.in_main_unit = self.unit_fn == prog.main_fn;
         env.push_scope();
         self.define_imports_and_classes(prog, env)?;
 
@@ -384,6 +388,7 @@ impl Unit
     /// declarations on the environment
     fn resolve_repl_syms(&mut self, prog: &mut Program, env: &mut Env) -> Result<(), ParseError>
     {
+        env.in_main_unit = self.unit_fn == prog.main_fn;
         env.push_scope();
         self.define_imports_and_classes(prog, env)?;
 
@@ -746,7 +751,7 @@ impl ExprBox
             }
 
             Expr::HostConst(name) => {
-                if let Some(expr) = crate::host::get_host_const(name, fun, prog) {
+                if let Some(expr) = crate::host::get_host_const(name, env.in_main_unit) {
                     *self.expr = expr;
                 } else if crate::host::HostFnId::from_name(name).is_some() {
                     return ParseError::with_pos(
