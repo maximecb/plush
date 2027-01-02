@@ -579,21 +579,21 @@ class Sim
             let key = port_key(value);
 
             if (type == CLOCK || type == SWITCH) {
-                self.sources.push({type: type, param: cell_param(value), outs: nets_on(idx, 15, false)});
+                self.sources.push({type, param: cell_param(value), outs: nets_on(idx, 15, false)});
                 if (type == CLOCK)
                     self.clock_bits = self.clock_bits | (1 << cell_param(value));
             } else if (type == DFF) {
                 self.flipflops.push({
-                    idx: idx,
-                    value: value,
+                    idx,
+                    value,
                     data: net_in(idx, WEST + cell_rot(value)),
                     clock: net_in(idx, SOUTH + cell_rot(value)),
                     out: nets_on(idx, OUTS[key], false)[0],
                 });
             } else if (type >= AND) {
                 gates.push({
-                    type: type,
-                    idx: idx,
+                    type,
+                    idx,
                     ins: nets_on(idx, INS[key], true),
                     out: nets_on(idx, OUTS[key], false)[0],
                 });
@@ -1190,13 +1190,13 @@ fun net_actor(addr, gen)
     try {
         sock = $net_connect(addr);
     } catch {
-        $actor_send(parent, {net: "failed", gen: gen});
+        $actor_send(parent, {net: "failed", gen});
         return;
     }
 
     // Wait for data as long as it takes, the server sends nothing when idle
     $net_set_timeout(sock, nil);
-    $actor_send(parent, {net: "connected", gen: gen, sock: sock});
+    $actor_send(parent, {net: "connected", gen, sock});
 
     let buf = ByteArray.with_size(1 << 20);
     let var len = 0;
@@ -1229,7 +1229,7 @@ fun net_actor(addr, gen)
 
                 if (blob_len == blob.len) {
                     blob_msg.data = blob;
-                    $actor_send(parent, {net: "msg", gen: gen, msg: blob_msg});
+                    $actor_send(parent, {net: "msg", gen, msg: blob_msg});
                     blob = nil;
                 }
 
@@ -1257,7 +1257,7 @@ fun net_actor(addr, gen)
                 blob_len = 0;
                 blob_msg = msg;
             } else {
-                $actor_send(parent, {net: "msg", gen: gen, msg: msg});
+                $actor_send(parent, {net: "msg", gen, msg});
             }
         }
 
@@ -1265,7 +1265,7 @@ fun net_actor(addr, gen)
         len = len - start;
     }
 
-    $actor_send(parent, {net: "closed", gen: gen});
+    $actor_send(parent, {net: "closed", gen});
 }
 
 // Distance from a point to the segment from a to b
@@ -1698,7 +1698,7 @@ class Grid
             return false;
 
         self.img.bytes.set_u32(y * self.size + x, value);
-        self.set_queue.push({x: x, y: y, value: value, prev: prev});
+        self.set_queue.push({x, y, value, prev});
         self.touch();
         return true;
     }
@@ -1723,7 +1723,7 @@ class Grid
             let set = self.set_queue.remove(0);
             let req = {type: self.name + "_set", x: set.x, y: set.y};
             req[self.value_key] = set.value & 0xFF_FF_FF;
-            app.send(req, {grid: self, set: set});
+            app.send(req, {grid: self, set});
             self.last_set_ms = now;
         }
     }
@@ -1940,7 +1940,7 @@ class App
             return false;
         }
 
-        self.pending.push({req: req, info: info});
+        self.pending.push({req, info});
         return true;
     }
 
@@ -2391,7 +2391,7 @@ class App
         }
 
         self.place(cell.x, cell.y, erase);
-        self.painting = {x: cell.x, y: cell.y, erase: erase};
+        self.painting = {x: cell.x, y: cell.y, erase};
     }
 
     // Runs the circuit up to the present, after working it out again if
@@ -2516,7 +2516,7 @@ class App
             }
         }
 
-        if (!self.send({type: type, username: username, hash: password_hash(password)}, nil)) {
+        if (!self.send({type, username, hash: password_hash(password)}, nil)) {
             self.set_modal_status("Not connected to the server, please try again", ERROR);
             return;
         }
@@ -2540,7 +2540,7 @@ class App
             return;
         }
 
-        if (!self.send({type: "post", text: text}, nil)) {
+        if (!self.send({type: "post", text}, nil)) {
             self.set_status("Not connected to the server, reconnecting...", ERROR);
             return;
         }
@@ -2587,8 +2587,8 @@ class App
             y: PANEL_Y,
             h: track_h,
             thumb_y: PANEL_Y + thumb_y,
-            thumb_h: thumb_h,
-            max_scroll: max_scroll,
+            thumb_h,
+            max_scroll,
         };
     }
 
@@ -2950,7 +2950,7 @@ class App
                 self.text(self.frame, cursor_x, text_y, "＿", FOCUS, FIELD);
         }
 
-        self.buttons.push({x: x, y: box_y, w: w, h: h, action: "focus", arg: index});
+        self.buttons.push({x, y: box_y, w, h, action: "focus", arg: index});
     }
 
     // Draws a button and registers it for clicks
@@ -2960,7 +2960,7 @@ class App
         let tx = x + (w - num_chars(label) * CHAR_W).idiv(2);
         let text_color = color == PRIMARY_BUTTON ? BG : BUTTON_TEXT;
         self.text(self.frame, tx, y + (h - CHAR_H).idiv(2), label, text_color, color);
-        self.buttons.push({x: x, y: y, w: w, h: h, action: action, arg: arg});
+        self.buttons.push({x, y, w, h, action, arg});
     }
 
     // Draws the box to register or log in, outlined, over the guestbook
@@ -3079,7 +3079,7 @@ class App
 
             self.frame.fill_rect(x, FOOTER_Y, w, FOOTER_H, bg);
             self.text(self.frame, x + CHAR_W, FOOTER_Y + (FOOTER_H - CHAR_H).idiv(2), label, active ? BG : RAINBOW[i], bg);
-            self.buttons.push({x: x, y: FOOTER_Y, w: w, h: FOOTER_H, action: "screen", arg: tab.screen});
+            self.buttons.push({x, y: FOOTER_Y, w, h: FOOTER_H, action: "screen", arg: tab.screen});
             x = x + w + 8;
         }
     }
@@ -3178,7 +3178,7 @@ class App
             let x = SIDE_X + (i % 4) * (SWATCH + SWATCH_GAP);
             let y = VIEW_Y + i.idiv(4) * (SWATCH + SWATCH_GAP);
             frame.fill_rect(x, y, SWATCH, SWATCH, PALETTE[i]);
-            self.buttons.push({x: x, y: y, w: SWATCH, h: SWATCH, action: "color", arg: PALETTE[i]});
+            self.buttons.push({x, y, w: SWATCH, h: SWATCH, action: "color", arg: PALETTE[i]});
 
             if (!self.custom_selected && PALETTE[i] == self.color)
                 self.marker(x, y, SWATCH, SWATCH);
@@ -3200,7 +3200,7 @@ class App
         // hex code
         let var y = HUE_Y + HUE_H + 16;
         frame.fill_rect(SIDE_X, y, SWATCH, 40, self.custom);
-        self.buttons.push({x: SIDE_X, y: y, w: SWATCH, h: 40, action: "custom", arg: nil});
+        self.buttons.push({x: SIDE_X, y, w: SWATCH, h: 40, action: "custom", arg: nil});
 
         if (self.custom_selected)
             self.marker(SIDE_X, y, SWATCH, 40);
@@ -3540,7 +3540,7 @@ class App
 
             frame.fill_rect(x, y, SWATCH, SWATCH, CELL_BG);
             self.draw_node(frame, x, y, SWATCH, value, 0, false, false);
-            self.buttons.push({x: x, y: y, w: SWATCH, h: SWATCH, action: "node", arg: i});
+            self.buttons.push({x, y, w: SWATCH, h: SWATCH, action: "node", arg: i});
 
             // The eraser is a cross
             if (value == 0) {
@@ -3720,7 +3720,7 @@ class App
 
         // Only clickable where it's visible
         if (y >= 0 && y + CHAR_H <= self.panel.height)
-            self.buttons.push({x: MARGIN + left, y: PANEL_Y + y, w: w, h: CHAR_H, action: action, arg: arg});
+            self.buttons.push({x: MARGIN + left, y: PANEL_Y + y, w, h: CHAR_H, action, arg});
 
         return left;
     }

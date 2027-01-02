@@ -405,7 +405,7 @@ fun notes_to_events(sequence, samples_per_step)
             events.push({
                 type: "note_on",
                 sample_idx: i * samples_per_step,
-                freq: freq,
+                freq,
             });
 
             // Add a note_off event. Let's make the note last for nearly the full duration.
@@ -415,7 +415,7 @@ fun notes_to_events(sequence, samples_per_step)
             events.push({
                 type: "note_off",
                 sample_idx: i * samples_per_step + note_duration_samples,
-                freq: freq, // freq might be useful to turn off a specific note if we have polyphony
+                freq, // freq might be useful to turn off a specific note if we have polyphony
             });
         }
     }

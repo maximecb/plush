@@ -275,3 +275,20 @@ assert(hdict.remove(child) == 'child_actor');
 assert(!hdict.has(child));
 assert(hdict.has(me));
 $actor_join(child);
+
+// Shorthand syntax `{ a, b }` binds each key to the variable of the same name
+let sh_a = 10;
+let sh_b = 'hello';
+let sh_d = { sh_a, sh_b, extra: 42 };
+assert(sh_d.num_keys() == 3);
+assert(sh_d.sh_a == 10);
+assert(sh_d.sh_b == 'hello');
+assert(sh_d.extra == 42);
+
+fun make_pair(x, y)
+{
+    let sum = x + y;
+    return { x, y, sum };
+}
+let pair = make_pair(3, 4);
+assert(pair.x == 3 && pair.y == 4 && pair.sum == 7);

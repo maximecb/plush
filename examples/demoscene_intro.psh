@@ -701,7 +701,7 @@ fun text_mask(scale, str)
         mask[i] = ((img.bytes.get_u32(i) >> 8) & 255) > 127 ? 1 : 0;
     }
 
-    return { mask: mask, w: img.width, h: img.height };
+    return { mask, w: img.width, h: img.height };
 }
 
 // --- Starfield ---

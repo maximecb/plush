@@ -1859,10 +1859,10 @@ class Island
         }
 
         return {
-            grid: grid,
-            colors: colors,
-            dirs: dirs,
-            hits: hits,
+            grid,
+            colors,
+            dirs,
+            hits,
             tick_count: self.tick_count,
             pop: pop.len,
             born: self.num_born,

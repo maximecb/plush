@@ -361,8 +361,10 @@ fn parse_dict(
 
         // Parse a field name
         input.eat_ws()?;
+        let field_pos = input.get_pos();
         let ch = input.peek_ch();
-        let field_name = if ch == '\"' || ch == '\'' {
+        let quoted = ch == '\"' || ch == '\'';
+        let field_name = if quoted {
             input.parse_str(ch)?
         } else {
             input.parse_ident()?
@@ -372,13 +374,21 @@ fn parse_dict(
             return input.parse_error(&format!("duplicate field name \"{}\"", field_name));
         }
 
-        // Parse the field value
+        // Parse the field value. Unquoted keys may omit `: expr`, which
+        // evaluates the variable of the same name (`{ x }` -> `{ x: x }`).
         let field_expr = if input.match_token(":")? {
             parse_expr(input, prog)?
+        } else if quoted {
+            return input.parse_error("expected `:` after quoted dictionary key");
+        } else if is_reserved(&field_name) {
+            return ParseError::with_pos(
+                &format!("`{}` is a reserved keyword and cannot be used as a name", field_name),
+                &field_pos
+            );
         } else {
             ExprBox::new(
-                Expr::True,
-                pos
+                Expr::Ident(field_name.clone()),
+                field_pos
             )
         };
         pairs.push((field_name, field_expr));
@@ -2417,6 +2427,12 @@ mod tests
         parse_fails("let o = { x: 1, x: 2 };");
         parse_fails("let o = { x: 1, y: 2, x: 3 };");
         parse_fails("let o = { x: 1, 'x': 2 };");
+
+        // Shorthand only applies to non-keyword unquoted identifiers
+        parse_fails("let o = { 'x' };");
+        parse_fails("let o = { \"x\" };");
+        parse_fails("let o = { class };");
+        parse_fails("let o = { true };");
         parse_fails("let o = { A, B, A };");
 
         // Member operator

@@ -334,10 +334,12 @@ A space anywhere else (e.g. `.hex 8 9` or `.bin 100 00001`), an incomplete byte,
 ### Dictionaries
 
 Dictionaries are hash maps with string, integer, or opaque handle keys, written with a JSON-like syntax. Keys in
-dictionary literals can be written as identifiers or as quoted strings:
+dictionary literals can be written as identifiers or as quoted strings. An unquoted key with no `: value`
+uses the variable of the same name (shorthand for `name: name`):
 
 ```plush
-let d = { a: 1, "b": 2 };
+let x = 10;
+let d = { a: 1, "b": 2, x };   // same as { a: 1, "b": 2, x: x }
 ```
 
 Values can be read and written using either the dot syntax or the indexing operator. Indexing takes
