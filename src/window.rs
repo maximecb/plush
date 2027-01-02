@@ -30,34 +30,40 @@ static SDL_STATE: Mutex<SdlState> = Mutex::new(SdlState {
     event_pump: None,
 });
 
-fn init_sdl()
+fn init_sdl() -> Result<(), String>
 {
     let mut sdl_state = SDL_STATE.lock().unwrap();
 
     if sdl_state.sdl.is_none() {
-        sdl_state.sdl = Some(sdl2::init().unwrap());
+        let sdl = sdl2::init().map_err(|e| format!("failed to initialize SDL: {}", e))?;
+        sdl_state.sdl = Some(sdl);
     }
+
+    Ok(())
 }
 
-pub fn with_sdl_context<F, R>(f: F) -> R
+pub fn with_sdl_context<F, R>(f: F) -> Result<R, String>
 where
     F: FnOnce(&sdl2::Sdl) -> R,
 {
-    init_sdl();
+    init_sdl()?;
     let sdl_state = SDL_STATE.lock().unwrap();
-    f(sdl_state.sdl.as_ref().unwrap())
+    Ok(f(sdl_state.sdl.as_ref().unwrap()))
 }
 
-fn init_sdl_video()
+fn init_sdl_video() -> Result<(), String>
 {
-    init_sdl();
+    init_sdl()?;
 
     let mut sdl_state = SDL_STATE.lock().unwrap();
 
     if sdl_state.video.is_none() {
         let sdl = sdl_state.sdl.as_ref().unwrap();
-        sdl_state.video = Some(sdl.video().unwrap());
+        let video = sdl.video().map_err(|e| format!("failed to initialize SDL video: {}", e))?;
+        sdl_state.video = Some(video);
     }
+
+    Ok(())
 }
 
 struct Window<'a>
@@ -99,17 +105,25 @@ pub fn window_create(
     let height: u32 = unwrap_u32!(height);
     let title_str = unwrap_str!(title);
 
-    init_sdl_video();
+    if let Err(msg) = init_sdl_video() {
+        error!("{}", msg);
+    }
     let sdl_state = SDL_STATE.lock().unwrap();
     let video_subsystem = sdl_state.video.as_ref().unwrap();
 
-    let sdl_window = video_subsystem.window(&title_str, width, height)
+    let sdl_window = match video_subsystem.window(&title_str, width, height)
         .hidden()
         .position_centered()
         .build()
-        .unwrap();
+    {
+        Ok(win) => win,
+        Err(e) => error!("failed to create window: {}", e),
+    };
 
-    let mut canvas = sdl_window.into_canvas().present_vsync().build().unwrap();
+    let mut canvas = match sdl_window.into_canvas().present_vsync().build() {
+        Ok(canvas) => canvas,
+        Err(e) => error!("failed to create window canvas: {}", e),
+    };
 
     canvas.set_draw_color(Color::RGB(0, 0, 0));
     canvas.clear();
@@ -172,12 +186,16 @@ pub fn window_draw_frame(
 
         // Create the texture to render into
         // Pixels use the BGRA byte order (0xAA_RR_GG_BB on a little-endian machine)
-        window.texture = Some(texture_creator.create_texture(
+        let tex = match texture_creator.create_texture(
             PixelFormatEnum::BGRA32,
             TextureAccess::Streaming,
             window.width,
             window.height
-        ).unwrap());
+        ) {
+            Ok(tex) => tex,
+            Err(e) => error!("failed to create window texture: {}", e),
+        };
+        window.texture = Some(tex);
 
         // We show and raise the window at the moment the first frame is drawn
         // This avoids showing a blank window too early
@@ -187,14 +205,14 @@ pub fn window_draw_frame(
 
     // Update the texture
     let pitch = 4 * window.width as usize;
-    window.texture.as_mut().unwrap().update(None, pixel_slice, pitch).unwrap();
+    if let Err(e) = window.texture.as_mut().unwrap().update(None, pixel_slice, pitch) {
+        error!("failed to update window texture: {}", e);
+    }
 
     // Copy the texture into the canvas
-    window.canvas.copy(
-        &window.texture.as_ref().unwrap(),
-        None,
-        None
-    ).unwrap();
+    if let Err(e) = window.canvas.copy(&window.texture.as_ref().unwrap(), None, None) {
+        error!("failed to copy texture to canvas: {}", e);
+    }
 
     // Update the screen with any rendering performed since the previous call
     window.canvas.present();
@@ -231,14 +249,17 @@ pub fn window_lock_mouse(
     // SDL2 has a single global relative mouse mode, whereas SDL3 makes it a
     // property of the window. We take a window id so that Plush code doesn't
     // have to change when we move to SDL3.
-    with_sdl_context(|sdl| {
+    match with_sdl_context(|sdl| {
         let mouse = sdl.mouse();
         mouse.set_relative_mouse_mode(enabled);
 
         // SDL reports failure through the setter's return value, which the
         // sdl2 crate discards, so we read the mode back instead
         Value::from(mouse.relative_mouse_mode() == enabled).into()
-    })
+    }) {
+        Ok(res) => res,
+        Err(msg) => error!("{}", msg),
+    }
 }
 
 /// Poll for UI events
@@ -257,7 +278,11 @@ pub fn poll_ui_msg(actor: &mut Actor) -> Option<Value>
     // Create the event pump if needed
     if sdl_state.event_pump.is_none() {
         let sdl = sdl_state.sdl.as_ref().unwrap();
-        sdl_state.event_pump = Some(sdl.event_pump().unwrap());
+        let pump = match sdl.event_pump() {
+            Ok(pump) => pump,
+            Err(_) => return None,
+        };
+        sdl_state.event_pump = Some(pump);
     }
 
     // Skip over events that don't translate to a message, so that they

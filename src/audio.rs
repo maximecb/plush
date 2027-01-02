@@ -144,9 +144,13 @@ pub fn audio_open_output(actor: &mut Actor, sample_rate: Value, num_channels: Va
         samples: Some(1024) // buffer size, 1024 samples
     };
 
-    let audio_subsystem = with_sdl_context(|sdl| sdl.audio().unwrap());
+    let audio_subsystem = match with_sdl_context(|sdl| sdl.audio()) {
+        Ok(Ok(sub)) => sub,
+        Ok(Err(e)) => error!("failed to initialize SDL audio: {}", e),
+        Err(msg) => error!("{}", msg),
+    };
 
-    let device = audio_subsystem.open_playback(None, &desired_spec, |spec| {
+    let device = match audio_subsystem.open_playback(None, &desired_spec, |spec| {
         // The audio callback runs in a separate thread, so we need to
         // clone the actor's VM and allocator references
         OutputCB {
@@ -156,7 +160,10 @@ pub fn audio_open_output(actor: &mut Actor, sample_rate: Value, num_channels: Va
             vm: actor.vm.clone(),
             msg_alloc: Arc::downgrade(&actor.msg_alloc),
         }
-    }).unwrap();
+    }) {
+        Ok(dev) => dev,
+        Err(e) => error!("failed to open audio output device: {}", e),
+    };
 
     device.resume();
 
@@ -351,9 +358,13 @@ pub fn audio_open_input(actor: &mut Actor, sample_rate: Value, num_channels: Val
         samples: Some(1024) // buffer size, 1024 samples
     };
 
-    let audio_subsystem = with_sdl_context(|sdl| sdl.audio().unwrap());
+    let audio_subsystem = match with_sdl_context(|sdl| sdl.audio()) {
+        Ok(Ok(sub)) => sub,
+        Ok(Err(e)) => error!("failed to initialize SDL audio: {}", e),
+        Err(msg) => error!("{}", msg),
+    };
 
-    let device = audio_subsystem.open_capture(None, &desired_spec, |spec| {
+    let device = match audio_subsystem.open_capture(None, &desired_spec, |spec| {
         InputCB {
             num_channels: num_channels as usize,
             buf_size: spec.samples as usize,
@@ -361,7 +372,10 @@ pub fn audio_open_input(actor: &mut Actor, sample_rate: Value, num_channels: Val
             vm: actor.vm.clone(),
             msg_alloc: Arc::downgrade(&actor.msg_alloc),
         }
-    }).unwrap();
+    }) {
+        Ok(dev) => dev,
+        Err(e) => error!("failed to open audio input device: {}", e),
+    };
 
     device.resume();
 

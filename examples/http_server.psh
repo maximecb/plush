@@ -259,10 +259,11 @@ fun handle_conn(sock) {
 }
 
 fun main() {
-    let server = $net_listen(LISTEN_ADDR);
-
-    if (server == nil) {
-        $println("could not bind " + LISTEN_ADDR);
+    let var server = nil;
+    try {
+        server = $net_listen(LISTEN_ADDR);
+    } catch (e) {
+        $println("could not bind " + LISTEN_ADDR + ": " + e.msg);
         return;
     }
 

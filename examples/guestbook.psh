@@ -1186,9 +1186,10 @@ fun draw_full_logo(img, x, y, size)
 fun net_actor(addr, gen)
 {
     let parent = $actor_parent();
-    let sock = $net_connect(addr);
-
-    if (sock == nil) {
+    let var sock = nil;
+    try {
+        sock = $net_connect(addr);
+    } catch {
         $actor_send(parent, {net: "failed", gen: gen});
         return;
     }

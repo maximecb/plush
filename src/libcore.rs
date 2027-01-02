@@ -352,8 +352,10 @@ pub(crate) fn string_slice(actor: &mut Actor, s: Value, start: Value, end: Value
     Str::new(&sub, &mut actor.alloc).into()
 }
 
-/// Get a string containing the single character at the given byte index
-/// Returns nil if not a valid character boundary or character
+/// Get a string containing the single character at the given byte index.
+/// Returns nil when `byte_idx` falls on a UTF-8 continuation byte rather
+/// than throwing, so callers can scan a string byte-by-byte and skip
+/// non-boundary indices without tracking character widths
 pub(crate) fn string_char_at(actor: &mut Actor, s: Value, byte_idx: Value) -> HostResult
 {
     let s = unwrap_str!(s);
@@ -363,7 +365,7 @@ pub(crate) fn string_char_at(actor: &mut Actor, s: Value, byte_idx: Value) -> Ho
         error!("string byte index out of bounds");
     }
 
-    // Indexing in the middle of a character
+    // Return nil on continuation bytes so byte-by-byte scans can skip them
     if !s.is_char_boundary(byte_idx) {
         return Value::NIL.into();
     }

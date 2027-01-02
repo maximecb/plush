@@ -12,11 +12,12 @@
 // Connects, reads and writes have default timeouts, so that an actor
 // blocked on a dead or unresponsive peer always wakes up.
 //
-// Errors are reported through return values, since a host error would kill
-// the program and a lost connection is routine. A socket handle that is
-// already closed is treated as a connection that is over rather than as a
-// mistake: closing a socket from another actor while one is blocked on it is
-// a normal pattern, not a bug. Passing a non-socket value is a type error.
+// Open/bind failures in net_listen and net_connect throw an Error with the
+// underlying OS error message. Once a socket is open, routine connection-end
+// conditions in net_read/net_write/net_accept return nil, and operating on an
+// already-closed socket is treated as a finished connection rather than an
+// error: closing a socket from another actor while one is blocked on it is a
+// normal pattern, not a bug. Passing a non-socket value is a type error.
 
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -291,7 +292,7 @@ fn addr_str(actor: &mut Actor, addr: Option<String>) -> HostResult
 }
 
 /// Open a listening socket bound to the given address, e.g. "127.0.0.1:8080".
-/// Returns a socket handle, or nil if the address could not be bound
+/// Returns a socket handle, or throws an Error if the address could not be bound
 /// $net_listen(addr)
 pub fn net_listen(_actor: &mut Actor, addr: Value) -> HostResult
 {
@@ -299,20 +300,20 @@ pub fn net_listen(_actor: &mut Actor, addr: Value) -> HostResult
 
     let listener = match TcpListener::bind(addr) {
         Ok(listener) => listener,
-        Err(_) => return Value::NIL.into(),
+        Err(e) => error!("failed to bind '{}': {}", addr, e),
     };
 
     // The listener is non-blocking so that net_accept can poll it and stay
     // cancelable. net_accept sets each accepted stream back to blocking
-    if listener.set_nonblocking(true).is_err() {
-        return Value::NIL.into();
+    if let Err(e) = listener.set_nonblocking(true) {
+        error!("failed to configure listener '{}': {}", addr, e);
     }
 
     // Read the bound address back, so that binding port 0 and then asking
     // $net_local_addr reports the port the OS picked
     let local_addr = match listener.local_addr() {
         Ok(addr) => addr.to_string(),
-        Err(_) => return Value::NIL.into(),
+        Err(e) => error!("failed to read local address for '{}': {}", addr, e),
     };
 
     let id = add_socket(Socket::Listener {
@@ -324,8 +325,8 @@ pub fn net_listen(_actor: &mut Actor, addr: Value) -> HostResult
 }
 
 /// Connect to a remote address, e.g. "example.com:80".
-/// Returns a socket handle, or nil if the connection could not be established
-/// within CONNECT_TIMEOUT
+/// Returns a socket handle, or throws an Error if the connection could not be
+/// established within CONNECT_TIMEOUT
 /// $net_connect(addr)
 pub fn net_connect(_actor: &mut Actor, addr: Value) -> HostResult
 {
@@ -335,36 +336,44 @@ pub fn net_connect(_actor: &mut Actor, addr: Value) -> HostResult
     // resolver's own settings
     let addrs = match addr.to_socket_addrs() {
         Ok(addrs) => addrs,
-        Err(_) => return Value::NIL.into(),
+        Err(e) => error!("failed to resolve '{}': {}", addr, e),
     };
 
     // Try each resolved address in turn, sharing one deadline
     let deadline = Instant::now() + CONNECT_TIMEOUT;
     let mut stream = None;
+    let mut last_err = None;
     for sock_addr in addrs {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
+            last_err = Some(std::io::Error::new(ErrorKind::TimedOut, "connection timed out"));
             break;
         }
 
-        if let Ok(s) = TcpStream::connect_timeout(&sock_addr, remaining) {
-            stream = Some(s);
-            break;
+        match TcpStream::connect_timeout(&sock_addr, remaining) {
+            Ok(s) => {
+                stream = Some(s);
+                break;
+            }
+            Err(e) => last_err = Some(e),
         }
     }
 
     let stream = match stream {
         Some(stream) => stream,
-        None => return Value::NIL.into(),
+        None => match last_err {
+            Some(e) => error!("failed to connect to '{}': {}", addr, e),
+            None => error!("failed to connect to '{}': no addresses resolved", addr),
+        },
     };
 
     if !setup_stream(&stream) {
-        return Value::NIL.into();
+        error!("failed to configure connection to '{}'", addr);
     }
 
     let peer_addr = match stream.peer_addr() {
         Ok(addr) => addr.to_string(),
-        Err(_) => return Value::NIL.into(),
+        Err(e) => error!("failed to read peer address for '{}': {}", addr, e),
     };
 
     let local_addr = match stream.local_addr() {

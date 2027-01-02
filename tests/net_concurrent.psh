@@ -113,15 +113,44 @@ fun main() {
     }
 
     // A port already bound cannot be bound again
-    assert($net_listen(addr) == nil);
+    let var caught_rebind = false;
+    try {
+        $net_listen(addr);
+    } catch (e) {
+        assert(e instanceof Error);
+        caught_rebind = true;
+    }
+    assert(caught_rebind);
 
     // Nothing is listening once the server closes
     $net_close(server);
-    assert($net_connect(addr) == nil);
+    let var caught_refused = false;
+    try {
+        $net_connect(addr);
+    } catch (e) {
+        assert(e instanceof Error);
+        caught_refused = true;
+    }
+    assert(caught_refused);
 
-    // Addresses that cannot be parsed or resolved fail rather than aborting
-    assert($net_listen("127.0.0.1:99999") == nil);
-    assert($net_connect("no-such-host.invalid:80") == nil);
+    // Addresses that cannot be parsed or resolved throw an Error
+    let var caught_bad_port = false;
+    try {
+        $net_listen("127.0.0.1:99999");
+    } catch (e) {
+        assert(e instanceof Error);
+        caught_bad_port = true;
+    }
+    assert(caught_bad_port);
+
+    let var caught_bad_host = false;
+    try {
+        $net_connect("no-such-host.invalid:80");
+    } catch (e) {
+        assert(e instanceof Error);
+        caught_bad_host = true;
+    }
+    assert(caught_bad_host);
 
     $println("net concurrency test completed successfully!");
 }

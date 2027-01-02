@@ -522,7 +522,7 @@ $println(rng.int(0, 100));
     -   `from_codepoint(int_val)`: Get a single-character string representing the given unicode codepoint value.
     -   `from_utf8(bytes, start, len)`: Decode `len` bytes of a `ByteArray`, starting at index `start`, as UTF-8. Returns `nil` if that run of bytes is not valid UTF-8.
     -   `byte_at(byte_idx)`: Get the UTF-8 byte at the given byte index.
-    -   `char_at(byte_idx)`: Get a string for the single character at the given byte index. Returns `nil` if invalid.
+    -   `char_at(byte_idx)`: Get a string for the single character at the given byte index. Returns `nil` if `byte_idx` doesn't fall on an UTF-8 character boundary (allowing byte-by-byte scanning).
     -   `slice(start, end)`: Returns a new string holding the bytes from `start` (inclusive) to `end` (exclusive).
     -   `parse_int(radix)`: Try to parse the entire string as an integer of the given `radix`. Returns `nil` on failure.
     -   `parse_float()`: Try to parse the entire string as a float. Returns `nil` on failure.
@@ -597,7 +597,7 @@ These host functions are defined in [`src/host.rs`](/src/host.rs):
 -   `$cmd_get_arg_or(idx, default)`: Get the command-line argument at the given index. Returns `default` if absent.
 -   `$print(value)`: Prints a value to the console.
 -   `$println(value)`: Prints a value to the console, followed by a newline.
--   `$readln()`: Read one line of input into a string.
+-   `$readln()`: Read one line of input into a string. Returns `nil` on EOF, and throws an `Error` on I/O failure.
 -   `$fs_read_file(file_path)`: Read an entire file into a new `ByteArray`. Throws an `Error` on failure.
 -   `$fs_read_file_utf8(file_path)`: Read an entire file encoded as valid UTF-8 into a `String`. Throws an `Error` on failure or invalid UTF-8.
 -   `$fs_write_file(file_path, bytes)`: Writes a `ByteArray` to a file. The parent directory must already exist. Throws an `Error` on failure.
@@ -621,8 +621,8 @@ These host functions are defined in [`src/host.rs`](/src/host.rs):
 -   `$audio_write_samples(device, samples)`: Writes a `ByteArray` of `float32` audio samples to the specified audio output device.
 -   `$audio_open_input(sample_rate, num_channels)`: Opens an audio input device with the specified sample rate and number of channels. Returns an opaque audio input handle.
 -   `$audio_read_samples(device, num_samples, dst_ba, index)`: Reads `num_samples` of `float32` audio samples from the specified audio input device into a destination `ByteArray` starting at `index`. This function blocks until enough samples are available.
--   `$net_listen(addr)`: Open a listening TCP socket bound to an address such as `"127.0.0.1:8080"`. Returns an opaque socket handle, or `nil` if the address could not be bound.
--   `$net_connect(addr)`: Connect to a remote address such as `"example.com:80"`. Returns an opaque socket handle, or `nil` if the connection failed.
+-   `$net_listen(addr)`: Open a listening TCP socket bound to an address such as `"127.0.0.1:8080"`. Returns an opaque socket handle, or throws an `Error` if the address could not be bound.
+-   `$net_connect(addr)`: Connect to a remote address such as `"example.com:80"`. Returns an opaque socket handle, or throws an `Error` if the connection failed.
 -   `$net_accept(socket)`: Blocks until a connection arrives on a listening socket. Returns an opaque socket handle for the new connection, or `nil` if the listening socket was closed.
 -   `$net_peer_addr(socket)`: Returns the address of the peer on a connected socket as a string, or `nil` if the socket is not a live connection.
 -   `$net_local_addr(socket)`: Returns the address a socket is bound to as a string, or `nil` if the socket is closed. Bind a listener to port `0` and read this back to find the port the OS assigned.
@@ -688,12 +688,13 @@ loop {
 }
 ```
 
-Failures are reported as return values rather than as errors, because losing a connection is routine and
-an error would end the program. A socket handle that has already been closed behaves like a connection
-that has ended, so closing a socket from one actor while another is blocked on it is safe.
+Opening a socket with `$net_listen()` or `$net_connect()` throws an `Error` on failure. Once a socket is
+open, losing a connection is routine, so `$net_accept()`, `$net_read()`, and `$net_write()` report a closed
+connection as `nil` rather than throwing. A socket handle that has already been closed behaves like a
+connection that has ended, so closing a socket from one actor while another is blocked on it is safe.
 
-Throughout this API, `nil` means the operation failed or the connection is over. A `$net_read()` that
-times out returns `0` and leaves the connection open.
+On an open socket, `nil` means the connection is over. A `$net_read()` that times out returns `0` and leaves
+the connection open.
 
 Connects and reads time out after 10 seconds by default, and writes after 30 seconds, so an actor never
 blocks forever on a dead peer. Since a quiet connection may still be healthy, detecting a dead peer is up to the program,

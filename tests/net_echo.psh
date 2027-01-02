@@ -176,9 +176,24 @@ fun main() {
     assert($actor_recv() == "cancelled");
     $actor_join(waiter);
 
-    // Binding an address that cannot be parsed fails rather than aborting
-    assert($net_listen("not an address") == nil);
-    assert($net_connect("not an address") == nil);
+    // Binding or connecting to an address that cannot be parsed throws an Error
+    let var caught_listen = false;
+    try {
+        $net_listen("not an address");
+    } catch (e) {
+        assert(e instanceof Error);
+        caught_listen = true;
+    }
+    assert(caught_listen);
+
+    let var caught_connect = false;
+    try {
+        $net_connect("not an address");
+    } catch (e) {
+        assert(e instanceof Error);
+        caught_connect = true;
+    }
+    assert(caught_connect);
 
     $println("net test completed successfully!");
 }

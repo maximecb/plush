@@ -527,12 +527,14 @@ fn println(actor: &mut Actor, v: Value) -> HostResult
     Value::NIL.into()
 }
 
-/// Read one line of input from stdin
+/// Read one line of input from stdin, returning nil on EOF
 fn readln(actor: &mut Actor) -> HostResult
 {
     let mut line = String::new();
 
     match std::io::stdin().read_line(&mut line) {
+        Ok(0) => Value::NIL.into(),
+
         Ok(_) => {
             actor.gc_check(
                 Str::alloc_size(line.len()),
@@ -542,7 +544,7 @@ fn readln(actor: &mut Actor) -> HostResult
             Str::new(&line, &mut actor.alloc).into()
         }
 
-        Err(_) => Value::NIL.into()
+        Err(e) => error!("failed to read line from stdin: {}", e),
     }
 }
 
