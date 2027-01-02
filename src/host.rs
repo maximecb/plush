@@ -1076,6 +1076,6 @@ fn actor_poll(actor: &mut Actor) -> HostResult
 /// End program execution
 fn exit(_actor: &mut Actor, val: Value) -> HostResult
 {
-    let val = (unwrap_i64!(val) & 0xFF) as i32;
+    let val = unwrap_u8!(val) as i32;
     std::process::exit(val);
 }

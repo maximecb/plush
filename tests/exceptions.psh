@@ -464,3 +464,8 @@ expect_error(|| { $window_create(64, 64, "t", "anything"); });
 expect_error(|| { $window_create(64, 64, "t", -1); });
 let e_win_flags = expect_error(|| { $window_create(64, 64, "t", 1); });
 assert(e_win_flags.msg.find("unsupported window flags") != nil);
+
+// $exit requires a 0..=255 exit code
+expect_error(|| { $exit(-1); });
+expect_error(|| { $exit(256); });
+expect_error(|| { $exit("0"); });

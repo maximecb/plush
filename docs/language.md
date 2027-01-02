@@ -642,7 +642,7 @@ These host functions are defined in [`src/host.rs`](/src/host.rs):
 -   `$net_shutdown_write(socket)`: Shuts down the writing half of a connection, giving the peer an EOF while this end can still read. Use it to end a request that the peer reads to EOF, then keep reading for the response. Writing afterwards returns `nil`.
 -   `$net_close(socket)`: Closes a socket. Closing a listening socket cancels an actor blocked in `$net_accept()`, and closing a connection wakes one blocked in `$net_read()`. Closing an already closed socket does nothing.
 -   `$net_set_timeout(socket, secs)`: Sets the read timeout on a connected socket, in seconds, which may be fractional, replacing the 10 second default. A timeout of `nil` makes reads block indefinitely. Zero or negative timeouts are an error.
--   `$exit(code)`: End program execution and produce the given exit code.
+-   `$exit(code)`: End program execution and produce the given exit code (`0` to `255`).
 
 ## Concurrency with Actors
 
