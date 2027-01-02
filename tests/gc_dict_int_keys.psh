@@ -19,7 +19,7 @@ fun fill(d, n)
 
 fun check(d, n)
 {
-    assert(d.len == 3 * n);
+    assert(d.num_keys() == 3 * n);
 
     for (let var i = 0; i < n; ++i)
     {
@@ -85,7 +85,7 @@ for (let var i = 0; i < 20; ++i)
 
     let reply = $actor_recv();
     assert(reply[0 - 1] == 'seen');
-    assert(reply.len == 901);
+    assert(reply.num_keys() == 901);
 
     // The message copy must have left our own dict exactly as it was
     assert(!d.has(0 - 1));

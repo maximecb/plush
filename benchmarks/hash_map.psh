@@ -47,7 +47,7 @@ fun time_fills(keys)
     for (let var f = 0; f < num_fills; ++f)
     {
         let d = fill(keys);
-        assert(d.len == keys.len);
+        assert(d.num_keys() == keys.len);
     }
     return ($time_monotonic() - start) * 1000;
 }

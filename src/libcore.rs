@@ -670,6 +670,11 @@ pub(crate) fn dict_remove(_actor: &mut Actor, d: Value, key: Value) -> HostResul
     }
 }
 
+pub(crate) fn dict_num_keys(_actor: &mut Actor, d: Value) -> HostResult
+{
+    Value::fixnum(unwrap_dict!(d).len() as i64).into()
+}
+
 pub(crate) fn fun_dump_bytecode(actor: &mut Actor, f: Value) -> HostResult
 {
     let dump = match actor.dump_fun_bytecode(f) {
@@ -771,6 +776,7 @@ pub fn get_method(val: Value, method_name: &str) -> Option<HostFnId>
         (Type::Dict, "has") => dict_has,
         (Type::Dict, "get_or") => dict_get_or,
         (Type::Dict, "keys") => dict_keys,
+        (Type::Dict, "num_keys") => dict_num_keys,
         (Type::Dict, "remove") => dict_remove,
 
         (Type::Fun, "dump_bytecode") => fun_dump_bytecode,

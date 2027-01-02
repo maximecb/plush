@@ -968,15 +968,9 @@ impl Actor
             }
 
             Tag::Dict => {
-                let key = self.name_str(name);
-
-                if key == "len" {
-                    return Value::fixnum(obj.as_dict().len() as i64).into();
-                }
-
                 match obj.as_dict().get(self.name_strs[name as usize]) {
                     Some(v) => v.into(),
-                    None => HostResult::err(format!("key '{}' not found in dict", key))
+                    None => HostResult::err(format!("key '{}' not found in dict", self.name_str(name)))
                 }
             }
 
@@ -4023,7 +4017,7 @@ mod tests
         eval_eq("let d = {}; d[0] = 7; return d[0];", Value::fixnum(7));
         eval_eq("let d = {}; d[-5] = 1; return d.has(-5);", Value::TRUE);
         eval_eq("let d = {}; return d.has(0);", Value::FALSE);
-        eval_eq("let d = {}; d[1] = 'a'; d['1'] = 'b'; return d.len;", Value::fixnum(2));
+        eval_eq("let d = {}; d[1] = 'a'; d['1'] = 'b'; return d.num_keys();", Value::fixnum(2));
         eval_eq("let d = {}; d[1] = 2; d['1'] = 3; return d[1];", Value::fixnum(2));
         eval_eq("let d = { x: 1 }; d[1] = 2; return d.x + d[1];", Value::fixnum(3));
         eval_eq("let d = {}; d[1] = 2; return d.get_or(1, 0) + d.get_or(2, 0);", Value::fixnum(2));
@@ -4031,7 +4025,7 @@ mod tests
 
         // Boxed integers are keys by value, whichever box they come in
         eval_eq("let d = {}; d[1 << 62] = 9; return d[(1 << 61) * 2];", Value::fixnum(9));
-        eval_eq("let d = {}; d[1 << 62] = 9; d[(1 << 61) * 2] = 8; return d.len;", Value::fixnum(1));
+        eval_eq("let d = {}; d[1 << 62] = 9; d[(1 << 61) * 2] = 8; return d.num_keys();", Value::fixnum(1));
     }
 
     #[test]
@@ -4085,9 +4079,9 @@ mod tests
 
     #[test]
     #[should_panic]
-    fn dict_len_index_is_not_entry_count()
+    fn dict_len_field_is_not_entry_count()
     {
-        eval("let v = {}['len'];");
+        eval("let v = {}.len;");
     }
 
     #[test]

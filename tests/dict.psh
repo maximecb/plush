@@ -1,8 +1,8 @@
 let d1 = { a:1 };
 assert(d1.has('b') == false);
-assert(d1.len == 1);
-assert({}.len == 0);
-assert({ a: 1, b: 2 }.len == 2);
+assert(d1.num_keys() == 1);
+assert({}.num_keys() == 0);
+assert({ a: 1, b: 2 }.num_keys() == 2);
 
 assert({}.has('a') == false);
 assert({}.has(' ') == false);
@@ -17,7 +17,7 @@ assert(d.has('a'));
 assert(d.has('100'));
 assert(!d.has('500'));
 assert(!d.has(' '));
-assert(d.len == 201);
+assert(d.num_keys() == 201);
 
 // Overwriting a key must not grow the table, so a dict holding one
 // entry stays that size no matter how many times it is written
@@ -29,7 +29,7 @@ for (let var i = 0; i < 100000; ++i)
 assert(d2['x'] == 99999);
 assert(d2.has('x'));
 assert(!d2.has('y'));
-assert(d2.len == 1);
+assert(d2.num_keys() == 1);
 
 // Rewriting every key of a grown dict leaves the entries it already had
 for (let var i = 0; i < 200; ++i)
@@ -38,14 +38,16 @@ for (let var i = 0; i < 200; ++i)
 }
 assert(d['100'] == 200);
 assert(d.has('a'));
-assert(d.len == 201);
+assert(d.num_keys() == 201);
 
-// The len field reports the entry count; indexing still accesses a key named len.
+// 'len' is an ordinary key; num_keys() reports the entry count
 let with_len_key = { len: 42 };
-assert(with_len_key.len == 1);
+assert(with_len_key.num_keys() == 1);
+assert(with_len_key.len == 42);
 assert(with_len_key['len'] == 42);
 with_len_key.len = 99;
-assert(with_len_key.len == 1);
+assert(with_len_key.num_keys() == 1);
+assert(with_len_key.len == 99);
 assert(with_len_key['len'] == 99);
 
 // keys() lists every key exactly once, and nothing else
@@ -87,7 +89,7 @@ for (let var i = -300; i < 300; ++i)
 {
     ints[i * 1024] = i;
 }
-assert(ints.len == 600);
+assert(ints.num_keys() == 600);
 for (let var i = -300; i < 300; ++i)
 {
     assert(ints[i * 1024] == i);
@@ -102,7 +104,7 @@ for (let var i = 0; i < 1000; ++i)
     ints[7 * 1024] = i;
 }
 assert(ints[7 * 1024] == 999);
-assert(ints.len == 600);
+assert(ints.num_keys() == 600);
 
 // Integers too large for a fixnum are boxed, and are keys by value
 let big = {};
@@ -117,14 +119,14 @@ assert(big[(1 << 61) * 2] == 'b62');
 assert(!big.has(i64_max - 1));
 big[(1 << 61) * 2] = 'again';
 assert(big[1 << 62] == 'again');
-assert(big.len == 3);
+assert(big.num_keys() == 3);
 
 // An integer key and the string of its digits are different keys
 let mixed = {};
 mixed[1] = 'int';
 mixed['1'] = 'str';
 mixed.x = 'field';
-assert(mixed.len == 3);
+assert(mixed.num_keys() == 3);
 assert(mixed[1] == 'int');
 assert(mixed['1'] == 'str');
 assert(mixed.x == 'field');
@@ -155,15 +157,15 @@ assert(int_counts[0] == 4 && int_counts[1] == 3 && int_counts[2] == 3);
 let rem = { a: 1, b: 2, c: nil };
 assert(rem.remove('a') == 1);
 assert(!rem.has('a'));
-assert(rem.len == 2);
+assert(rem.num_keys() == 2);
 assert(rem.remove('c') == nil);
 assert(!rem.has('c'));
-assert(rem.len == 1);
+assert(rem.num_keys() == 1);
 assert(rem.keys().len == 1 && rem.keys()[0] == 'b');
 
 // Re-inserting a removed key works normally
 rem['a'] = 10;
-assert(rem['a'] == 10 && rem.len == 2);
+assert(rem['a'] == 10 && rem.num_keys() == 2);
 
 // Removing integer and boxed-integer keys, distinct from string keys
 let rem_mixed = {};
@@ -178,7 +180,7 @@ assert(!rem_mixed.has(1));
 assert(rem_mixed.has('1') && rem_mixed['1'] == 'str_one');
 assert(rem_mixed.remove(i64_max) == 'max');
 assert(!rem_mixed.has(i64_max));
-assert(rem_mixed.len == 1);
+assert(rem_mixed.num_keys() == 1);
 
 // Removing many keys from a populated dict preserves all remaining entries
 let bulk = {};
@@ -187,13 +189,13 @@ for (let var i = 0; i < 300; ++i)
     bulk[i] = i * 3;
     bulk['k' + i.to_s()] = -i;
 }
-assert(bulk.len == 600);
+assert(bulk.num_keys() == 600);
 for (let var i = 0; i < 300; i = i + 2)
 {
     assert(bulk.remove(i) == i * 3);
     assert(bulk.remove('k' + i.to_s()) == -i);
 }
-assert(bulk.len == 300);
+assert(bulk.num_keys() == 300);
 for (let var i = 0; i < 300; ++i)
 {
     if (i % 2 == 0) {
@@ -247,7 +249,7 @@ for (let var i = 0; i < 50; ++i)
     assert(v[0] == i && v[1] == i + 1);
 }
 $gc_collect();
-assert(gc_dict.len == 50);
+assert(gc_dict.num_keys() == 50);
 for (let var i = 50; i < 100; ++i)
 {
     let v = gc_dict['key_' + i.to_s()];
@@ -260,7 +262,7 @@ let me = $actor_id();
 hdict[me] = 'main_actor';
 hdict[0] = 'int_zero';
 hdict['0'] = 'str_zero';
-assert(hdict.len == 3);
+assert(hdict.num_keys() == 3);
 assert(hdict[me] == 'main_actor');
 assert(hdict[0] == 'int_zero');
 assert(hdict['0'] == 'str_zero');
@@ -268,7 +270,7 @@ assert(hdict.has(me));
 let child = $actor_spawn(|| 1);
 hdict[child] = 'child_actor';
 assert(hdict[child] == 'child_actor');
-assert(hdict.len == 4);
+assert(hdict.num_keys() == 4);
 assert(hdict.remove(child) == 'child_actor');
 assert(!hdict.has(child));
 assert(hdict.has(me));

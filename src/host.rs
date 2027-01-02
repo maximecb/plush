@@ -412,6 +412,7 @@ def_host_fns! {
         has: dict_has(2),
         get_or: dict_get_or(3),
         keys: dict_keys(1),
+        num_keys: dict_num_keys(1),
         remove: dict_remove(2),
 
         dump_bytecode: fun_dump_bytecode(1),
