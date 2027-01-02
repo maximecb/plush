@@ -1951,6 +1951,10 @@ mod tests
         parse_fails_with("fun f(match) {}", &msg("match"));
         parse_fails_with("let x = yield;", &msg("yield"));
         parse_fails_with("let f = |in| in;", &msg("in"));
+        parse_fails_with("let typeof = 1;", &msg("typeof"));
+        parse_fails_with("let const = 1;", &msg("const"));
+        parse_fails_with("let as = 1;", &msg("as"));
+        parse_fails_with("let super = 1;", &msg("super"));
 
         // Keywords are allowed as field and method names
         parse_ok("let x = { if: 1, class: 2 }; let y = x.if + x.class;");

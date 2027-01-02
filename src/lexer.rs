@@ -186,7 +186,8 @@ pub fn is_reserved(ident: &str) -> bool
 
         // Reserved for future use
         "finally" |
-        "yield" | "do" | "in" | "match"
+        "yield" | "do" | "in" | "match" |
+        "typeof" | "const" | "as" | "super"
     )
 }
 
