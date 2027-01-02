@@ -88,7 +88,7 @@ pub fn window_create(
     width: Value,
     height: Value,
     title: Value,
-    _flags: Value
+    flags: Value
 ) -> HostResult
 {
     if actor.actor_id != 0 {
@@ -104,6 +104,11 @@ pub fn window_create(
     let width: u32 = unwrap_u32!(width);
     let height: u32 = unwrap_u32!(height);
     let title_str = unwrap_str!(title);
+    let flags: u32 = unwrap_u32!(flags);
+
+    if flags != 0 {
+        error!("unsupported window flags: {}", flags);
+    }
 
     if let Err(msg) = init_sdl_video() {
         error!("{}", msg);
@@ -176,7 +181,16 @@ pub fn window_draw_frame(
     };
 
     // Get the address to copy pixel data from
-    let data_len = (4 * window.width * window.height) as usize;
+    let data_len = 4usize * (window.width as usize) * (window.height as usize);
+    if frame.num_bytes() != data_len {
+        error!(
+            "invalid frame buffer size: expected {} bytes ({}x{}x4), got {}",
+            data_len,
+            window.width,
+            window.height,
+            frame.num_bytes()
+        );
+    }
     let pixel_slice = unsafe { ByteArray::get_slice(frame, 0, data_len) };
 
     // If no frame has been drawn yet

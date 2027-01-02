@@ -458,3 +458,9 @@ for (let var i = 0; i < 40; ++i) {
         assert(keep[1] == "ok-" + i.to_s());
     }
 }
+
+// $window_create validates flags before initializing SDL
+expect_error(|| { $window_create(64, 64, "t", "anything"); });
+expect_error(|| { $window_create(64, 64, "t", -1); });
+let e_win_flags = expect_error(|| { $window_create(64, 64, "t", 1); });
+assert(e_win_flags.msg.find("unsupported window flags") != nil);

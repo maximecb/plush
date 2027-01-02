@@ -625,8 +625,8 @@ These host functions are defined in [`src/host.rs`](/src/host.rs):
 -   `$actor_send(actor, message)`: Sends a message to the specified actor.
 -   `$actor_recv()`: Receives a message from the current actor's mailbox, blocking until a message is available.
 -   `$actor_poll()`: Polls the actor's mailbox for a message, returning `nil` if empty.
--   `$window_create(width, height, title, flags)`: Creates a new window and returns an opaque window handle.
--   `$window_draw_frame(window, frame_buffer)`: Draws a frame buffer to the specified window.
+-   `$window_create(width, height, title, flags)`: Creates a new window and returns an opaque window handle. `flags` must currently be `0`.
+-   `$window_draw_frame(window, frame_buffer)`: Draws a BGRA `ByteArray` frame buffer (`4 * width * height` bytes) to the specified window.
 -   `$window_lock_mouse(window, enabled)`: Locks the mouse to the window for FPS-style mouse look. The `dx` and `dy` fields of `MOUSE_MOVE` events report relative motion as floats.
 -   `$audio_open_output(sample_rate, num_channels)`: Opens an audio output device with the specified sample rate and number of channels. Returns an opaque audio output handle.
 -   `$audio_write_samples(device, samples)`: Writes a `ByteArray` of `float32` audio samples to the specified audio output device.
