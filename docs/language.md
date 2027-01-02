@@ -366,6 +366,15 @@ if (d.has("f"))
     $println(d.f);
 ```
 
+Method call syntax `d.foo(...)` always calls a built-in `Dict` method
+rather than looking up `"foo"` in the dictionary. If a dictionary stores a function value, call it
+through indexing or bind it to a variable first:
+
+```plush
+let ops = { inc: |x| x + 1 };
+$println(ops["inc"](5));   // 6
+```
+
 ### Classes
 
 Plush supports object-oriented programming with classes. Classes are defined using the `class` keyword, and instances are created by calling the class name as a function. Note that the first argument to a method, including `init`, is the explicit `self` argument representing the current object. This argument can have any name, which avoids the JavaScript issue with closures shadowing an implicit `this` argument.
