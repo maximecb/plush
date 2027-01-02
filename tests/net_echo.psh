@@ -68,10 +68,23 @@ fun main() {
     let buf = ByteArray.with_size(64);
 
     // A listening socket and a connection are not interchangeable
-    assert($net_read(server, buf, 0, buf.len) == nil);
-    assert($net_write(server, buf, 0, 1) == nil);
-    assert($net_peer_addr(server) == nil);
-    assert($net_accept(conn) == nil);
+    fun expect_error(f) {
+        let var caught = false;
+        try {
+            f();
+        } catch (e) {
+            assert(e instanceof Error);
+            caught = true;
+        }
+        assert(caught);
+    }
+
+    expect_error(|| { $net_read(server, buf, 0, buf.len); });
+    expect_error(|| { $net_write(server, buf, 0, 1); });
+    expect_error(|| { $net_shutdown_write(server); });
+    expect_error(|| { $net_set_timeout(server, 1.0); });
+    expect_error(|| { $net_peer_addr(server); });
+    expect_error(|| { $net_accept(conn); });
 
     // Echo back exactly the bytes that arrived, not the whole buffer
     let num_read = $net_read(conn, buf, 0, buf.len);
@@ -88,6 +101,9 @@ fun main() {
     assert($net_write(conn, buf, 0, 1) == nil);
     assert($net_peer_addr(conn) == nil);
     $net_close(conn);
+
+    // Wrong handle kind is still an error even after the socket is closed
+    expect_error(|| { $net_accept(conn); });
 
     // A read that times out reports 0 bytes, which is distinct from the nil
     // that means the connection is over

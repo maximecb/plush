@@ -632,10 +632,10 @@ These host functions are defined in [`src/host.rs`](/src/host.rs):
 -   `$audio_write_samples(device, samples)`: Writes a `ByteArray` of `float32` audio samples to the specified audio output device.
 -   `$audio_open_input(sample_rate, num_channels)`: Opens an audio input device with the specified sample rate and number of channels. Returns an opaque audio input handle.
 -   `$audio_read_samples(device, num_samples, dst_ba, index)`: Reads `num_samples` of `float32` audio samples from the specified audio input device into a destination `ByteArray` starting at `index`. This function blocks until enough samples are available.
--   `$net_listen(addr)`: Open a listening TCP socket bound to an address such as `"127.0.0.1:8080"`. Returns an opaque socket handle, or throws an `Error` if the address could not be bound.
--   `$net_connect(addr)`: Connect to a remote address such as `"example.com:80"`. Returns an opaque socket handle, or throws an `Error` if the connection failed.
--   `$net_accept(socket)`: Blocks until a connection arrives on a listening socket. Returns an opaque socket handle for the new connection, or `nil` if the listening socket was closed.
--   `$net_peer_addr(socket)`: Returns the address of the peer on a connected socket as a string, or `nil` if the socket is not a live connection.
+-   `$net_listen(addr)`: Open a listening TCP socket bound to an address such as `"127.0.0.1:8080"`. Returns an opaque TCP listener handle, or throws an `Error` if the address could not be bound.
+-   `$net_connect(addr)`: Connect to a remote address such as `"example.com:80"`. Returns an opaque TCP stream handle, or throws an `Error` if the connection failed.
+-   `$net_accept(socket)`: Blocks until a connection arrives on a listening socket. Returns an opaque TCP stream handle for the new connection, or `nil` if the listening socket was closed.
+-   `$net_peer_addr(socket)`: Returns the address of the peer on a TCP stream as a string, or `nil` if the stream is closed.
 -   `$net_local_addr(socket)`: Returns the address a socket is bound to as a string, or `nil` if the socket is closed. Bind a listener to port `0` and read this back to find the port the OS assigned.
 -   `$net_read(socket, byte_array, start, max_len)`: Reads up to `max_len` bytes into a `ByteArray` at index `start`, blocking until data is available. Returns the number of bytes read, `0` if the read timed out (10 seconds by default), or `nil` once the connection is over.
 -   `$net_write(socket, byte_array, start, len)`: Writes `len` bytes of a `ByteArray`, starting at index `start`, blocking until all of it has been written. Returns `len`, or `nil` if the connection is over. There are no partial writes. A write that makes no progress for 30 seconds fails and shuts the connection down.

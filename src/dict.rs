@@ -544,7 +544,8 @@ mod tests
         assert!(Dict::is_valid_key(int_key(i64::MAX, &mut alloc)));
         assert!(Dict::is_valid_key(str_key("", &mut alloc)));
         assert!(Dict::is_valid_key(Value::handle(HandleKind::Actor, 0)));
-        assert!(Dict::is_valid_key(Value::handle(HandleKind::Socket, 1)));
+        assert!(Dict::is_valid_key(Value::handle(HandleKind::TCPListener, 1)));
+        assert!(Dict::is_valid_key(Value::handle(HandleKind::TCPStream, 2)));
         assert!(!Dict::is_valid_key(Value::try_flonum(1.0).unwrap()));
         assert!(!Dict::is_valid_key(Value::NIL));
         assert!(!Dict::is_valid_key(Value::TRUE));
@@ -563,20 +564,20 @@ mod tests
 
         for i in 0..100u64 {
             d.set(Value::handle(HandleKind::Actor, i), Value::fixnum(i as i64), &mut alloc);
-            d.set(Value::handle(HandleKind::Socket, i), Value::fixnum(-(i as i64)), &mut alloc);
+            d.set(Value::handle(HandleKind::TCPStream, i), Value::fixnum(-(i as i64)), &mut alloc);
             d.set(Value::fixnum(i as i64), Value::fixnum((i + 1000) as i64), &mut alloc);
         }
         assert_eq!(d.len(), 300);
 
         for i in 0..100u64 {
             assert_eq!(d.get(Value::handle(HandleKind::Actor, i)), Some(Value::fixnum(i as i64)));
-            assert_eq!(d.get(Value::handle(HandleKind::Socket, i)), Some(Value::fixnum(-(i as i64))));
+            assert_eq!(d.get(Value::handle(HandleKind::TCPStream, i)), Some(Value::fixnum(-(i as i64))));
             assert_eq!(d.get(Value::fixnum(i as i64)), Some(Value::fixnum((i + 1000) as i64)));
         }
 
         assert_eq!(d.remove(Value::handle(HandleKind::Actor, 5)), Some(Value::fixnum(5)));
         assert!(!d.has(Value::handle(HandleKind::Actor, 5)));
-        assert!(d.has(Value::handle(HandleKind::Socket, 5)));
+        assert!(d.has(Value::handle(HandleKind::TCPStream, 5)));
         assert!(d.has(Value::fixnum(5)));
     }
 

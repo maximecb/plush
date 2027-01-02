@@ -118,10 +118,11 @@ const HANDLE_ID_SHIFT: u32 = 16;
 pub enum HandleKind
 {
     Actor = 0,
-    Socket = 1,
-    Window = 2,
-    AudioOutput = 3,
-    AudioInput = 4,
+    TCPListener = 1,
+    TCPStream = 2,
+    Window = 3,
+    AudioOutput = 4,
+    AudioInput = 5,
 }
 
 impl HandleKind
@@ -131,10 +132,11 @@ impl HandleKind
     {
         match v {
             0 => HandleKind::Actor,
-            1 => HandleKind::Socket,
-            2 => HandleKind::Window,
-            3 => HandleKind::AudioOutput,
-            4 => HandleKind::AudioInput,
+            1 => HandleKind::TCPListener,
+            2 => HandleKind::TCPStream,
+            3 => HandleKind::Window,
+            4 => HandleKind::AudioOutput,
+            5 => HandleKind::AudioInput,
             _ => panic!("invalid handle kind {}", v),
         }
     }
@@ -143,7 +145,8 @@ impl HandleKind
     {
         match self {
             HandleKind::Actor => "actor",
-            HandleKind::Socket => "socket",
+            HandleKind::TCPListener => "TCP listener",
+            HandleKind::TCPStream => "TCP stream",
             HandleKind::Window => "window",
             HandleKind::AudioOutput => "audio output",
             HandleKind::AudioInput => "audio input",
@@ -1156,7 +1159,8 @@ mod tests
     {
         let kinds = [
             HandleKind::Actor,
-            HandleKind::Socket,
+            HandleKind::TCPListener,
+            HandleKind::TCPStream,
             HandleKind::Window,
             HandleKind::AudioOutput,
             HandleKind::AudioInput,
@@ -1177,8 +1181,9 @@ mod tests
 
         // Different kinds with the same id are distinct
         assert_ne!(Value::handle(HandleKind::Actor, 0), Value::handle(HandleKind::Window, 0));
+        assert_ne!(Value::handle(HandleKind::TCPListener, 0), Value::handle(HandleKind::TCPStream, 0));
         assert_ne!(Value::handle(HandleKind::AudioOutput, 0), Value::handle(HandleKind::AudioInput, 0));
-        assert_eq!(Value::handle(HandleKind::Actor, 0).to_handle_id(HandleKind::Socket), None);
+        assert_eq!(Value::handle(HandleKind::Actor, 0).to_handle_id(HandleKind::TCPStream), None);
     }
 
     #[test]

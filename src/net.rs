@@ -17,7 +17,9 @@
 // conditions in net_read/net_write/net_accept return nil, and operating on an
 // already-closed socket is treated as a finished connection rather than an
 // error: closing a socket from another actor while one is blocked on it is a
-// normal pattern, not a bug. Passing a non-socket value is a type error.
+// normal pattern, not a bug. Passing a non-socket value or the wrong kind of
+// socket (e.g. a listener to net_read or a stream to net_accept) throws an
+// Error.
 
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -192,6 +194,13 @@ fn add_socket(socket: Socket) -> u64
     id
 }
 
+/// Extract the socket id from either a TCP listener or TCP stream handle
+fn to_socket_id(val: Value) -> Option<u64>
+{
+    val.to_handle_id(HandleKind::TCPListener)
+        .or_else(|| val.to_handle_id(HandleKind::TCPStream))
+}
+
 /// Look up a listening socket, cloning out its handle.
 /// Returns None if the id is unknown or refers to a stream
 fn get_listener(socket_id: u64) -> Option<Arc<TcpListener>>
@@ -321,7 +330,7 @@ pub fn net_listen(_actor: &mut Actor, addr: Value) -> HostResult
         local_addr,
     });
 
-    Value::handle(HandleKind::Socket, id).into()
+    Value::handle(HandleKind::TCPListener, id).into()
 }
 
 /// Connect to a remote address, e.g. "example.com:80".
@@ -383,7 +392,7 @@ pub fn net_connect(_actor: &mut Actor, addr: Value) -> HostResult
 
     let id = add_socket(Socket::from_stream(stream, peer_addr, local_addr));
 
-    Value::handle(HandleKind::Socket, id).into()
+    Value::handle(HandleKind::TCPStream, id).into()
 }
 
 /// Block until a connection arrives on a listening socket.
@@ -392,7 +401,7 @@ pub fn net_connect(_actor: &mut Actor, addr: Value) -> HostResult
 /// $net_accept(socket)
 pub fn net_accept(_actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let listen_id = unwrap_handle!(socket_id, HandleKind::Socket);
+    let listen_id = unwrap_handle!(socket_id, HandleKind::TCPListener);
 
     let listener = match get_listener(listen_id) {
         Some(listener) => listener,
@@ -431,15 +440,15 @@ pub fn net_accept(_actor: &mut Actor, socket_id: Value) -> HostResult
 
     let id = add_socket(Socket::from_stream(stream, peer_addr.to_string(), local_addr));
 
-    Value::handle(HandleKind::Socket, id).into()
+    Value::handle(HandleKind::TCPStream, id).into()
 }
 
 /// Get the address of the peer on a connected socket, as a string.
-/// Returns nil if the socket is not a live connection
+/// Returns nil if the socket is closed
 /// $net_peer_addr(socket)
 pub fn net_peer_addr(actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::TCPStream);
 
     let addr = {
         let state = net_state().lock().unwrap();
@@ -458,7 +467,10 @@ pub fn net_peer_addr(actor: &mut Actor, socket_id: Value) -> HostResult
 /// $net_local_addr(socket)
 pub fn net_local_addr(actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
+    let socket_id = match to_socket_id(socket_id) {
+        Some(id) => id,
+        None => error!("expected TCP socket handle but got {:?}", socket_id),
+    };
 
     let addr = {
         let state = net_state().lock().unwrap();
@@ -479,7 +491,7 @@ pub fn net_local_addr(actor: &mut Actor, socket_id: Value) -> HostResult
 /// $net_read(socket, byte_array, start, max_len)
 pub fn net_read(actor: &mut Actor, socket_id: Value, buf: Value, start: Value, max_len: Value) -> HostResult
 {
-    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::TCPStream);
     let buf = unwrap_ba!(buf);
     let start = unwrap_usize!(start);
     let max_len = unwrap_usize!(max_len);
@@ -532,7 +544,7 @@ pub fn net_read(actor: &mut Actor, socket_id: Value, buf: Value, start: Value, m
 /// $net_write(socket_id, byte_array, start, len)
 pub fn net_write(actor: &mut Actor, socket_id: Value, buf: Value, start: Value, len: Value) -> HostResult
 {
-    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::TCPStream);
     let buf = unwrap_ba!(buf);
     let start = unwrap_usize!(start);
     let len = unwrap_usize!(len);
@@ -578,7 +590,7 @@ pub fn net_write(actor: &mut Actor, socket_id: Value, buf: Value, start: Value, 
 /// $net_shutdown_write(socket_id)
 pub fn net_shutdown_write(_actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::TCPStream);
 
     let stream = match get_stream(socket_id) {
         Some(stream) => stream,
@@ -597,7 +609,10 @@ pub fn net_shutdown_write(_actor: &mut Actor, socket_id: Value) -> HostResult
 /// $net_close(socket)
 pub fn net_close(_actor: &mut Actor, socket_id: Value) -> HostResult
 {
-    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
+    let socket_id = match to_socket_id(socket_id) {
+        Some(id) => id,
+        None => error!("expected TCP socket handle but got {:?}", socket_id),
+    };
     let socket = net_state().lock().unwrap().sockets.remove(&socket_id);
 
     // Shut the stream down after releasing the table lock, so that an actor
@@ -615,7 +630,7 @@ pub fn net_close(_actor: &mut Actor, socket_id: Value) -> HostResult
 /// $net_set_timeout(socket, secs)
 pub fn net_set_timeout(_actor: &mut Actor, socket_id: Value, secs: Value) -> HostResult
 {
-    let socket_id = unwrap_handle!(socket_id, HandleKind::Socket);
+    let socket_id = unwrap_handle!(socket_id, HandleKind::TCPStream);
 
     // Nil means no timeout. Zero is rejected rather than meaning the same,
     // since a computed timeout that reaches 0 should not block forever.
