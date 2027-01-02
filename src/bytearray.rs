@@ -412,7 +412,7 @@ pub fn ba_store_u32(_actor: &mut Actor, ba: Value, byte_idx: Value, val: Value) 
 {
     let ba = unwrap_ba!(ba);
     let byte_idx = unwrap_usize!(byte_idx);
-    let val = unwrap_u32!(val);
+    let val = unwrap_i64!(val) as u32;
     let num_bytes = ba.num_bytes();
 
     if !ba.store(byte_idx, val) {
@@ -490,7 +490,7 @@ pub fn ba_set_u32(_actor: &mut Actor, ba: Value, idx: Value, val: Value) -> Host
 {
     let ba = unwrap_ba!(ba);
     let idx = unwrap_usize!(idx);
-    let val = unwrap_u32!(val);
+    let val = unwrap_i64!(val) as u32;
     let num_elems = ba.num_elems::<u32>();
 
     if !ba.set(idx, val) {
@@ -833,7 +833,7 @@ pub fn ba_fill_u32(_actor: &mut Actor, ba: Value, idx: Value, num: Value, val: V
     let ba = unwrap_ba!(ba);
     let idx = unwrap_usize!(idx);
     let num = unwrap_usize!(num);
-    let val = unwrap_u32!(val);
+    let val = unwrap_i64!(val) as u32;
     let num_elems = ba.num_elems::<u32>();
 
     if !ba.fill(idx, num, val) {

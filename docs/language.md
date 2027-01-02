@@ -558,6 +558,7 @@ $println(rng.int(0, 100));
     -   `resize(new_size, fill_val)`: Resizes the array. If the new size is larger, the new elements are set to `fill_val`, otherwise the extra elements are dropped.
     -   `slice(start, end)`: Returns a new array holding a shallow copy of the elements from `start` (inclusive) to `end` (exclusive). Errors if `start > end` or `end` is past the end of the array.
 -   **ByteArray**
+    -   Indexed writes (`ba[i] = val`, `store_u16`, `store_u32`, `set_u32`, `fill_u32`) write the low 8, 16, or 32 bits of an integer value (truncating without range checks). The `push_u8`, `push_u16`, and `push_u32` methods range-check that the integer fits in the target unsigned width.
     -   `with_size(size)`: Creates a new `ByteArray` of the given size.
     -   `resize(new_size)`: Resizes the `ByteArray`. If the new size is larger, the new bytes are filled with zeros.
     -   `clear()`: Resets the length to zero and overwrites the backing data with zeros.

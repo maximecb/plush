@@ -2704,7 +2704,7 @@ impl Actor
 
                         Tag::ByteArray => {
                             let byte_idx = unwrap_usize!(idx, "set_index");
-                            let b = unwrap_u8!(val, "set_index");
+                            let b = unwrap_i64!(val, "set_index") as u8;
                             let ba = arr.as_ba();
 
                             if !ba.set::<u8>(byte_idx, b) {

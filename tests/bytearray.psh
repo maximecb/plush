@@ -148,4 +148,62 @@ hex_ba[3] = 0xFF;
 assert(hex_ba.to_hex() == "000fa5ff");
 assert(ByteArray.with_size(0).to_hex() == "");
 
+// Indexed writes truncate integers to their low bits
+{
+    let ba = ByteArray.with_size(8);
+
+    ba[0] = -1;
+    ba[1] = 0x1AB;
+    ba[2] = (1 << 62) + 0x5A;
+    assert(ba[0] == 0xFF);
+    assert(ba[1] == 0xAB);
+    assert(ba[2] == 0x5A);
+
+    ba.store_u16(0, -2);
+    assert(ba.load_u16(0) == 0xFFFE);
+    ba.store_u16(0, 0x123456);
+    assert(ba.load_u16(0) == 0x3456);
+
+    ba.store_u32(0, -1);
+    assert(ba.load_u32(0) == 0xFFFFFFFF);
+    ba.store_u32(0, (1 << 40) + 0xDEADBEEF);
+    assert(ba.load_u32(0) == 0xDEADBEEF);
+
+    ba.set_u32(1, -3);
+    assert(ba.get_u32(1) == 0xFFFFFFFD);
+
+    ba.fill_u32(0, 2, (1 << 62) + 0x11223344);
+    assert(ba.get_u32(0) == 0x11223344);
+    assert(ba.get_u32(1) == 0x11223344);
+}
+
+// push_u8 / push_u16 / push_u32 range-check strictly, and indexed writes still reject non-ints
+{
+    fun expect_error(f) {
+        let var caught = false;
+        try {
+            f();
+        } catch (e) {
+            assert(e instanceof Error);
+            caught = true;
+        }
+        assert(caught);
+    }
+
+    let p = ByteArray.with_size(4);
+    expect_error(|| { p[0] = "a"; });
+    expect_error(|| { p.store_u16(0, 1.5); });
+    expect_error(|| { p.store_u32(0, nil); });
+    expect_error(|| { p.set_u32(0, true); });
+    expect_error(|| { p.fill_u32(0, 1, "x"); });
+
+    expect_error(|| { p.push_u8(-1); });
+    expect_error(|| { p.push_u8(256); });
+    expect_error(|| { p.push_u16(-1); });
+    expect_error(|| { p.push_u16(65536); });
+    expect_error(|| { p.push_u32(-1); });
+    expect_error(|| { p.push_u32(1 << 32); });
+    assert(p.len == 4);
+}
+
 $println("ByteArray tests passed!");
