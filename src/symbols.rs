@@ -365,23 +365,33 @@ impl Program
 
 impl Unit
 {
-    // Resolve symbols for a regular unit
+    /// Resolve symbols for a regular unit.
+    /// Wildcard imports live in an outer scope so local declarations and
+    /// explicit imports can shadow them, while explicit imports, local
+    /// classes, and top-level let/fun share one scope so collisions fail.
     fn resolve_syms(&mut self, prog: &mut Program, env: &mut Env) -> Result<(), ParseError>
     {
         env.in_main_unit = self.unit_fn == prog.main_fn;
         env.push_scope();
-        self.define_imports_and_classes(prog, env)?;
+        self.define_wildcard_imports(prog, env)?;
 
-        // Process the unit function
+        env.push_scope();
+        self.define_explicit_imports_and_classes(prog, env)?;
+
+        // Resolve the unit body directly in the unit scope
         let mut unit_fn = std::mem::take(prog.funs.get_mut(&self.unit_fn).unwrap());
-        unit_fn.resolve_syms(prog, env)?;
-
-        // Move the unit function back on the program
+        let mut body = std::mem::take(&mut unit_fn.body);
+        let result = match body.stmt.as_mut() {
+            Stmt::Block(stmts) => resolve_block(stmts, prog, &mut unit_fn, env),
+            _ => unreachable!(),
+        };
+        unit_fn.body = body;
         *prog.funs.get_mut(&self.unit_fn).unwrap() = unit_fn;
 
         env.pop_scope();
+        env.pop_scope();
 
-        Ok(())
+        result
     }
 
     /// Resolve symbols for a REPL unit, leaving the scopes holding its
@@ -390,14 +400,16 @@ impl Unit
     {
         env.in_main_unit = self.unit_fn == prog.main_fn;
         env.push_scope();
-        self.define_imports_and_classes(prog, env)?;
+        self.define_wildcard_imports(prog, env)?;
+
+        env.push_scope();
+        self.define_explicit_imports_and_classes(prog, env)?;
 
         let mut unit_fn = std::mem::take(prog.funs.get_mut(&self.unit_fn).unwrap());
         let mut body = std::mem::take(&mut unit_fn.body);
 
-        // Resolve the top-level statements in their own scope,
-        // but don't pop the scope afterwards
-        env.push_scope();
+        // Resolve the top-level statements in the unit scope,
+        // leaving the scopes on the environment for the caller to merge
         let result = match body.stmt.as_mut() {
             Stmt::Block(stmts) => resolve_block(stmts, prog, &mut unit_fn, env),
             _ => unreachable!(),
@@ -409,27 +421,35 @@ impl Unit
         result
     }
 
-    /// Define the imported symbols and classes of this unit in the current scope
-    fn define_imports_and_classes(&self, prog: &Program, env: &mut Env) -> Result<(), ParseError>
+    /// Define wildcard-imported symbols (`from m import *;`) in the current scope
+    fn define_wildcard_imports(&self, prog: &Program, env: &mut Env) -> Result<(), ParseError>
     {
-        // For each import directive
+        for import in &self.imports {
+            if !import.import_all {
+                continue;
+            }
+
+            let unit = &prog.units[&import.full_path];
+            for (symbol, decl) in &unit.exports {
+                if env.has_local(symbol) {
+                    return ParseError::with_pos(
+                        &format!("duplicate imported symbol `{}`", symbol),
+                        &import.pos
+                    );
+                }
+                env.define(symbol, *decl);
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Define explicitly imported symbols and local classes in the unit scope
+    fn define_explicit_imports_and_classes(&self, prog: &Program, env: &mut Env) -> Result<(), ParseError>
+    {
         for import in &self.imports {
             let unit = &prog.units[&import.full_path];
 
-            // If we should import all exported symbols
-            if import.import_all {
-                for (symbol, decl) in &unit.exports {
-                    if env.has_local(symbol) {
-                        return ParseError::with_pos(
-                            &format!("duplicate imported symbol `{}`", symbol),
-                            &import.pos
-                        );
-                    }
-                    env.define(symbol, *decl);
-                }
-            }
-
-            // For each imported symbol
             for symbol in &import.symbols {
                 if let Some(decl) = unit.exports.get(symbol) {
                     if env.has_local(symbol) {
@@ -442,6 +462,7 @@ impl Unit
                     continue;
                 }
 
+                // The symbol is missing, provide a reason why
                 let msg = if unit.private.contains(symbol) {
                     format!("symbol `{}` is not exported by imported unit", symbol)
                 } else {
@@ -1256,11 +1277,18 @@ mod tests
         fails("fun outer() { let a = 1; fun a() {} }");
         fails("fun outer() { fun a() {} let a = 1; }");
 
-        // Duplicate imports and import colliding with a local class
+        // Duplicate imports and collisions in the unit top-level scope
         fails("from math import lerp, lerp;");
         fails("from math import lerp; from math import lerp;");
-        fails("from math import *; from math import lerp;");
-        fails("from math import lerp; from math import *;");
+        fails("from math import *; from math import *;");
         fails("from math import lerp; class lerp {}");
+        fails("from math import lerp; fun lerp() {}");
+        fails("from math import lerp; let lerp = 1;");
+        fails("class Foo { init(self) {} } let Foo = 1;");
+        fails("class Foo { init(self) {} } fun Foo() {}");
+
+        // Wildcard imports can still be shadowed by local declarations
+        succeeds("from math import *; fun lerp() {}");
+        succeeds("from math import *; let lerp = 1;");
     }
 }
