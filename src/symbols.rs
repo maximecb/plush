@@ -419,6 +419,12 @@ impl Unit
             // If we should import all exported symbols
             if import.import_all {
                 for (symbol, decl) in &unit.exports {
+                    if env.has_local(symbol) {
+                        return ParseError::with_pos(
+                            &format!("duplicate imported symbol `{}`", symbol),
+                            &import.pos
+                        );
+                    }
                     env.define(symbol, *decl);
                 }
             }
@@ -426,6 +432,12 @@ impl Unit
             // For each imported symbol
             for symbol in &import.symbols {
                 if let Some(decl) = unit.exports.get(symbol) {
+                    if env.has_local(symbol) {
+                        return ParseError::with_pos(
+                            &format!("duplicate imported symbol `{}`", symbol),
+                            &import.pos
+                        );
+                    }
                     env.define(symbol, *decl);
                     continue;
                 }
@@ -442,6 +454,12 @@ impl Unit
 
         // Create definitions for the classes in this unit
         for (name, id) in &self.classes {
+            if env.has_local(name) {
+                return ParseError::with_pos(
+                    &format!("class `{}` collides with an imported symbol", name),
+                    &prog.classes[id].pos
+                );
+            }
             env.define(name, Decl::Class { id: *id });
         }
 
@@ -462,6 +480,13 @@ fn resolve_block(
     for stmt in stmts.iter_mut() {
         if let Stmt::Let { mutable, var_name, init_expr, ref mut decl } = stmt.stmt.as_mut() {
             if let Expr::Fun { fun_id, .. } = init_expr.expr.as_ref() {
+                if env.has_local(var_name) {
+                    return ParseError::with_pos(
+                        &format!("duplicate declaration of `{}`", var_name),
+                        &stmt.pos
+                    );
+                }
+
                 let new_decl = if fun.is_unit && !*mutable {
                     env.define(var_name, Decl::Fun { id: *fun_id })
                 } else {
@@ -1220,5 +1245,22 @@ mod tests
         succeeds("loop { try { break; } catch (e) { continue; } }");
         fails("try { break; } catch (e) {}");
         fails("try {} catch (e) { continue; }");
+    }
+
+    #[test]
+    fn duplicate_declarations_and_imports()
+    {
+        // Duplicate nested functions and local lambdas
+        fails("fun outer() { fun a() {} fun a() {} }");
+        fails("fun outer() { let a = || 1; let a = || 2; }");
+        fails("fun outer() { let a = 1; fun a() {} }");
+        fails("fun outer() { fun a() {} let a = 1; }");
+
+        // Duplicate imports and import colliding with a local class
+        fails("from math import lerp, lerp;");
+        fails("from math import lerp; from math import lerp;");
+        fails("from math import *; from math import lerp;");
+        fails("from math import lerp; from math import *;");
+        fails("from math import lerp; class lerp {}");
     }
 }
