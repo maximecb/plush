@@ -99,8 +99,15 @@ for (let var i = 0; i < rows.len; ++i) {
         assert(back[i][j] == rows[i][j]);
 }
 
-// An unreadable file gives nil rather than failing
-assert(parse_csv_file("no/such/file.csv") == nil);
+// An unreadable file throws an Error
+let var caught_csv = false;
+try {
+    parse_csv_file("no/such/file.csv");
+} catch (e) {
+    assert(e instanceof Error);
+    caught_csv = true;
+}
+assert(caught_csv);
 
 // The sample file used by the example
 let data = parse_csv_file("examples/data/test_data.csv");

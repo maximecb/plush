@@ -36,8 +36,12 @@ fun is_hidden(name) {
 // The map files in a directory: the numbered levels first, in order of
 // number, then the rest by name. Nil if the directory can't be read.
 fun list_maps(dir) {
-    let names = $fs_list_dir(dir);
-    if (names == nil) return nil;
+    let var names = nil;
+    try {
+        names = $fs_list_dir(dir);
+    } catch {
+        return nil;
+    }
 
     // Each level as its number and file name
     let levels = [];

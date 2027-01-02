@@ -233,24 +233,23 @@ export fun encode_wav(snd, format)
 }
 
 // Reads a WAV file into an AudioData, see decode_wav() for the formats handled.
-// Returns nil if the file can't be read or is not in one of these formats.
+// Throws an Error if the file can't be read; returns nil if the format is
+// unsupported.
 export fun load_wav(path)
 {
     return decode_wav($fs_read_file(path));
 }
 
 // Writes an AudioData to a file as 16-bit PCM.
-// Returns true on success and false on failure, like $fs_write_file().
 export fun save_wav(path, snd)
 {
-    return $fs_write_file(path, encode_wav(snd, WAV_I16));
+    $fs_write_file(path, encode_wav(snd, WAV_I16));
 }
 
 // Writes an AudioData to a file with samples in one of the WAV_* formats.
-// Returns true on success and false on failure, like $fs_write_file().
 export fun save_wav_fmt(path, snd, format)
 {
-    return $fs_write_file(path, encode_wav(snd, format));
+    $fs_write_file(path, encode_wav(snd, format));
 }
 
 // Converts count samples of integer PCM, starting at byte pos, to floats.

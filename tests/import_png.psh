@@ -288,7 +288,14 @@ let tex = load_png("examples/tremor/textures/crate_wood.png");
 assert(tex.width == 256);
 assert(tex.height == 256);
 assert(tex.get_pixel(0, 0) == 0xFF040303);
-assert(load_png("no/such/file.png") == nil);
+let var caught_png = false;
+try {
+    load_png("no/such/file.png");
+} catch (e) {
+    assert(e instanceof Error);
+    caught_png = true;
+}
+assert(caught_png);
 
 // --- Encoding ---
 

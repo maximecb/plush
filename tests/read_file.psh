@@ -12,3 +12,41 @@ assert(s.char_at(0) == '#');
 assert(s.char_at(2) == 'T');
 
 $println('String length: ' + s.len.to_s());
+
+// Reading a missing file, writing into a missing directory, or creating a
+// directory over a regular file throws an Error
+let var caught_read = false;
+try {
+    $fs_read_file('no/such/file.bin');
+} catch (e) {
+    assert(e instanceof Error);
+    caught_read = true;
+}
+assert(caught_read);
+
+let var caught_utf8 = false;
+try {
+    $fs_read_file_utf8('no/such/file.txt');
+} catch (e) {
+    assert(e instanceof Error);
+    caught_utf8 = true;
+}
+assert(caught_utf8);
+
+let var caught_write = false;
+try {
+    $fs_write_file('no/such/dir/out.bin', bytes);
+} catch (e) {
+    assert(e instanceof Error);
+    caught_write = true;
+}
+assert(caught_write);
+
+let var caught_mkdir = false;
+try {
+    $fs_make_dir('README.md/sub');
+} catch (e) {
+    assert(e instanceof Error);
+    caught_mkdir = true;
+}
+assert(caught_mkdir);

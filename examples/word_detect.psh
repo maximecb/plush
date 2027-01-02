@@ -1428,8 +1428,10 @@ class Dataset {
     // sends them to the trainer. Files that are missing or in another format
     // are skipped, but stay listed.
     load(self, trainer_id, real_parts, imag_parts) {
-        let rows = parse_csv_file(LABELS_PATH);
-        if (rows == nil) {
+        let var rows = nil;
+        try {
+            rows = parse_csv_file(LABELS_PATH);
+        } catch {
             return;
         }
 
@@ -1455,7 +1457,12 @@ class Dataset {
                 }
             }
 
-            let audio = load_wav(DATA_DIR + "/" + file);
+            let var audio = nil;
+            try {
+                audio = load_wav(DATA_DIR + "/" + file);
+            } catch {
+                audio = nil;
+            }
             if (audio == nil || audio.num_channels != NUM_CHANNELS || audio.sample_rate != SAMPLE_RATE) {
                 $println("Skipping " + file + ": missing, or not " + SAMPLE_RATE.to_s() + " Hz mono");
                 continue;
@@ -1487,7 +1494,9 @@ class Dataset {
 
     // Writes a clip to its own WAV file and lists it in labels.csv
     save(self, clip, word) {
-        if (!$fs_make_dir(DATA_DIR)) {
+        try {
+            $fs_make_dir(DATA_DIR);
+        } catch {
             $println("Error: could not create " + DATA_DIR);
             return;
         }
@@ -1497,7 +1506,9 @@ class Dataset {
 
         let audio = AudioData(NUM_CHANNELS, SAMPLE_RATE, 0);
         audio.samples = clip;
-        if (!save_wav(DATA_DIR + "/" + file, audio)) {
+        try {
+            save_wav(DATA_DIR + "/" + file, audio);
+        } catch {
             $println("Error: could not write " + file);
             return;
         }
@@ -1509,7 +1520,9 @@ class Dataset {
         table.append(self.rows);
         let text = ByteArray.with_size(0);
         text.push_string(format_csv(table));
-        if (!$fs_write_file(LABELS_PATH, text)) {
+        try {
+            $fs_write_file(LABELS_PATH, text);
+        } catch {
             $println("Error: could not write " + LABELS_PATH);
         }
     }

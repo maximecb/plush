@@ -435,10 +435,14 @@ let req = parse_json(String.from_utf8(buf, 19, buf.len - 19));
 assert(req.user == "ada");
 assert(req.id == 7);
 
-// An unreadable file gives an error rather than failing
-let file_err = parse_json_file("no/such/file.json");
-assert(file_err instanceof Error);
-assert(file_err.msg == 'could not read "no/such/file.json" as UTF-8 text');
+// An unreadable file throws a runtime Error
+let var file_err = nil;
+try {
+    parse_json_file("no/such/file.json");
+} catch (e) {
+    file_err = e;
+}
+assert(file_err != nil && file_err.msg.find("no/such/file.json") != nil);
 
 // A file that can be read but isn't JSON reports where it goes wrong
 assert(parse_json_file("README.md") instanceof Error);

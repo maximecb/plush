@@ -296,7 +296,12 @@ fun shot_num(x) {
 }
 
 fun save_screenshot(path) {
-    return save_png(path, frame_image, false);
+    try {
+        save_png(path, frame_image, false);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 $println("starting render workers");

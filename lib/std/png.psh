@@ -164,16 +164,11 @@ export fun decode_png(data)
 }
 
 // Reads a PNG file into an Image, see decode_png() for the formats handled.
-// Returns nil if the file can't be read or is not in one of these formats.
+// Throws an Error if the file can't be read; returns nil if the format is
+// unsupported.
 export fun load_png(path)
 {
-    let data = $fs_read_file(path);
-
-    if (data == nil) {
-        return nil;
-    }
-
-    return decode_png(data);
+    return decode_png($fs_read_file(path));
 }
 
 // Encodes an image as the bytes of a PNG file. With keep_alpha true, the
@@ -239,10 +234,9 @@ export fun encode_png(img, keep_alpha)
 }
 
 // Writes an Image to a PNG file, see encode_png() for what keep_alpha does.
-// Returns true on success and false on failure, like $fs_write_file().
 export fun save_png(path, img, keep_alpha)
 {
-    return $fs_write_file(path, encode_png(img, keep_alpha));
+    $fs_write_file(path, encode_png(img, keep_alpha));
 }
 
 // Builds the opaque grey color for each greyscale byte value

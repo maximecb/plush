@@ -132,16 +132,11 @@ export fun parse_csv(text)
     return parse_csv_sep(text, ",");
 }
 
-// Parses a comma-separated file, returning nil if it can't be read or
-// does not hold valid UTF-8
+// Parses a comma-separated file. Throws an Error if the file can't be read
+// or does not hold valid UTF-8.
 export fun parse_csv_file(file_path)
 {
-    let text = $fs_read_file_utf8(file_path);
-    if (text == nil) {
-        return nil;
-    }
-
-    return parse_csv(text);
+    return parse_csv($fs_read_file_utf8(file_path));
 }
 
 // Formats rows of fields as text, with a given one-byte separator

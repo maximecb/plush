@@ -562,24 +562,23 @@ export fun decode_tga(data)
 }
 
 // Reads a TGA file into an Image, see decode_tga() for the formats handled.
-// Returns nil if the file can't be read or is not in one of these formats.
+// Throws an Error if the file can't be read; returns nil if the format is
+// unsupported.
 export fun load_tga(path)
 {
     return decode_tga($fs_read_file(path));
 }
 
 // Writes an Image to a file as an uncompressed 32-bit TGA.
-// Returns true on success and false on failure, like $fs_write_file().
 export fun save_tga(path, img)
 {
-    return $fs_write_file(path, encode_tga(img, false));
+    $fs_write_file(path, encode_tga(img, false));
 }
 
 // Writes an Image to a file as a run-length encoded 32-bit TGA.
-// Returns true on success and false on failure, like $fs_write_file().
 export fun save_tga_rle(path, img)
 {
-    return $fs_write_file(path, encode_tga(img, true));
+    $fs_write_file(path, encode_tga(img, true));
 }
 
 // Scale a normalized color channel in [0, 1] to an 8-bit integer

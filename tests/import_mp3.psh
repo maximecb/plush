@@ -327,8 +327,15 @@ let damaged = MP3Decoder.from_bytes(wrap(split, prefix(MP3_MONO, 576), ByteArray
 assert(damaged != nil);
 assert(damaged.num_samples == 11 * 576);
 
-// Missing file and non-MP3 data
-assert(MP3Decoder.load_file("no/such/file.mp3") == nil);
+// Missing file throws Error; non-MP3 data returns nil
+let var caught_mp3 = false;
+try {
+    MP3Decoder.load_file("no/such/file.mp3");
+} catch (e) {
+    assert(e instanceof Error);
+    caught_mp3 = true;
+}
+assert(caught_mp3);
 assert(MP3Decoder.from_bytes(ByteArray.with_size(0)) == nil);
 assert(MP3Decoder.from_bytes(ByteArray.with_size(1000)) == nil);
 assert(MP3Decoder.from_bytes(junk) == nil);

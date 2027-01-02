@@ -28,6 +28,21 @@ assert(a < b && b < c);
 let std = $fs_list_dir('lib/std/');
 assert(index_of(std, 'png.psh') != nil);
 
-// Missing directories and plain files give nil
-assert($fs_list_dir('tests/no_such_dir') == nil);
-assert($fs_list_dir('tests/list_dir.psh') == nil);
+// Missing directories and plain files throw Error
+let var caught_missing = false;
+try {
+    $fs_list_dir('tests/no_such_dir');
+} catch (e) {
+    assert(e instanceof Error);
+    caught_missing = true;
+}
+assert(caught_missing);
+
+let var caught_file = false;
+try {
+    $fs_list_dir('tests/list_dir.psh');
+} catch (e) {
+    assert(e instanceof Error);
+    caught_file = true;
+}
+assert(caught_file);

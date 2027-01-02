@@ -1774,13 +1774,23 @@ class Island
         for (let var i = 0; i < n; ++i)
             out.memcpy(16 + i * row, self.pop[i].genome, 0, row);
 
-        return $fs_write_file(path, out) ? n : -1;
+        try {
+            $fs_write_file(path, out);
+            return n;
+        } catch {
+            return -1;
+        }
     }
 
     load(self, path)
     {
-        let data = $fs_read_file(path);
-        if (data == nil || data.len < 16)
+        let var data = nil;
+        try {
+            data = $fs_read_file(path);
+        } catch {
+            return -1;
+        }
+        if (data.len < 16)
             return -1;
 
         if (data.load_u32(0) != SAVE_MAGIC)

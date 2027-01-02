@@ -64,17 +64,11 @@ export class MP3Decoder
         return MP3Decoder(stream);
     }
 
-    // Returns a decoder for an MP3 file on disk, or nil if the file cannot
-    // be read or holds no supported MP3 audio
+    // Returns a decoder for an MP3 file on disk. Throws an Error if the file
+    // cannot be read; returns nil if it holds no supported MP3 audio.
     load_file(path)
     {
-        let data = $fs_read_file(path);
-
-        if (data == nil) {
-            return nil;
-        }
-
-        return MP3Decoder.from_bytes(data);
+        return MP3Decoder.from_bytes($fs_read_file(path));
     }
 
     // Total length of the audio in seconds

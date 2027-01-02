@@ -2347,7 +2347,7 @@ def jpeg_decode(data):
         open(src, 'wb').write(data)
         open(script, 'w').write(
             'from jpeg import load_jpeg;\nfrom image import save_tga;\n'
-            'if (!save_tga(%s, load_jpeg(%s))) $exit(1);\n' % (json.dumps(dst), json.dumps(src)))
+            'save_tga(%s, load_jpeg(%s));\n' % (json.dumps(dst), json.dumps(src)))
         res = subprocess.run([plush, script], cwd=root, capture_output=True, text=True)
         if res.returncode != 0 or not os.path.isfile(dst):
             sys.exit('could not decode the JPEG texture:\n' + res.stdout + res.stderr)

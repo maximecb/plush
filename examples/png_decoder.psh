@@ -14,8 +14,10 @@ fun main() {
         .pos_str("path", "examples/data/pigment_violet_8bpp.png", "PNG file to decode")
         .parse_args();
     let path = args.path;
-    let data = $fs_read_file(path);
-    if (data == nil) {
+    let var data = nil;
+    try {
+        data = $fs_read_file(path);
+    } catch {
         $println("Could not read PNG: " + path);
         return;
     }

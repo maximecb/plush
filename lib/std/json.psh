@@ -90,16 +90,11 @@ export fun parse_json(text)
     return parser.parse();
 }
 
-// Parses a JSON file. Returns an Error if the file can't be read, does not
-// hold valid UTF-8, or is not valid JSON.
+// Parses a JSON file. Throws an Error if the file can't be read or does not
+// hold valid UTF-8; returns a json Error if the contents are not valid JSON.
 export fun parse_json_file(file_path)
 {
-    let text = $fs_read_file_utf8(file_path);
-
-    if (text == nil)
-        return Error('could not read "' + file_path + '" as UTF-8 text');
-
-    return parse_json(text);
+    return parse_json($fs_read_file_utf8(file_path));
 }
 
 // Formats a value as compact JSON text
@@ -110,12 +105,12 @@ export fun format_json(val)
     return String.from_utf8(out, 0, out.len);
 }
 
-// Writes a value to a file as JSON text. Returns true on success
+// Writes a value to a file as JSON text.
 export fun write_json_file(file_path, val)
 {
     let out = ByteArray.with_size(0);
     push_json(out, val);
-    return $fs_write_file(file_path, out);
+    $fs_write_file(file_path, out);
 }
 
 let TAB = 9;         // \t

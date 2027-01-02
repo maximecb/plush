@@ -1496,8 +1496,10 @@ if (args.headless) {
     let path = args.out;
     if (path != nil) {
         renderer.render(world);
-        if (!save_tga(path, renderer.image)) {
-            $println("could not save " + path);
+        try {
+            save_tga(path, renderer.image);
+        } catch (e) {
+            $println("could not save " + path + ": " + e.msg);
             $exit(1);
         }
     }

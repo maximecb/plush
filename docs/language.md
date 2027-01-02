@@ -598,11 +598,11 @@ These host functions are defined in [`src/host.rs`](/src/host.rs):
 -   `$print(value)`: Prints a value to the console.
 -   `$println(value)`: Prints a value to the console, followed by a newline.
 -   `$readln()`: Read one line of input into a string.
--   `$fs_read_file(file_path)`: Read an entire file into a new `ByteArray`.
--   `$fs_read_file_utf8(file_path)`: Read an entire file encoded as valid UTF-8 into a `String`.
--   `$fs_write_file(file_path, bytes)`: Writes a `ByteArray` to a file. Returns `true` on success and `false` on failure. The parent directory must already exist.
--   `$fs_make_dir(dir_path)`: Creates a directory, along with any missing parent directories. Returns `true` if the directory exists afterwards, including when it already existed, and `false` on failure.
--   `$fs_list_dir(dir_path)`: Returns a sorted `Array` of the names of the entries in a directory, not including `.` and `..`. The names of subdirectories end with `/`. Returns `nil` if the directory can't be read.
+-   `$fs_read_file(file_path)`: Read an entire file into a new `ByteArray`. Throws an `Error` on failure.
+-   `$fs_read_file_utf8(file_path)`: Read an entire file encoded as valid UTF-8 into a `String`. Throws an `Error` on failure or invalid UTF-8.
+-   `$fs_write_file(file_path, bytes)`: Writes a `ByteArray` to a file. The parent directory must already exist. Throws an `Error` on failure.
+-   `$fs_make_dir(dir_path)`: Creates a directory, along with any missing parent directories. Succeeds if the directory already exists, and throws an `Error` on failure.
+-   `$fs_list_dir(dir_path)`: Returns a sorted `Array` of the names of the entries in a directory, not including `.` and `..`. The names of subdirectories end with `/`. Throws an `Error` if the directory can't be read.
 -   `$gc_shrink_heap(size)`: Shrinks the current actor's GC heap to `size` bytes. Primarily useful for testing the collector.
 -   `$gc_collect()`: Immediately runs a garbage-collection cycle in the current actor.
 -   `$gc_mem_size()`: Returns the total committed capacity, in bytes, of the current actor's GC and incoming-message heaps.

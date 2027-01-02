@@ -91,17 +91,31 @@ assert(tex.width == img.width);
 assert(tex.height == img.height);
 assert(tex.get_pixel(3, img.height - 1 - 2) == COLOR_RED);
 
-assert(load_tga("no/such/file.tga") == nil);
+let var caught_load = false;
+try {
+    load_tga("no/such/file.tga");
+} catch (e) {
+    assert(e instanceof Error);
+    caught_load = true;
+}
+assert(caught_load);
 
 // Saving and loading back gives the same pixels
-assert(save_tga("target/import_image_test.tga", img));
+save_tga("target/import_image_test.tga", img);
 let loaded = load_tga("target/import_image_test.tga");
 assert(loaded.width == img.width);
 assert(loaded.height == img.height);
 for (let var i = 0; i < img.bytes.len; ++i)
     assert(loaded.bytes[i] == img.bytes[i]);
 
-assert(!save_tga("no/such/dir/out.tga", img));
+let var caught_save = false;
+try {
+    save_tga("no/such/dir/out.tga", img);
+} catch (e) {
+    assert(e instanceof Error);
+    caught_save = true;
+}
+assert(caught_save);
 
 // Tests if two images have the same size and pixels
 fun same_image(a, b)
@@ -145,7 +159,7 @@ assert(same_image(decode_tga(encode_tga(mixed, false)), mixed));
 assert(same_image(decode_tga(encode_tga(img, true)), img));
 
 // Saving run-length encoded and loading back
-assert(save_tga_rle("target/import_image_test_rle.tga", mixed));
+save_tga_rle("target/import_image_test_rle.tga", mixed);
 assert(same_image(load_tga("target/import_image_test_rle.tga"), mixed));
 
 // Data that is cut short or not a TGA is rejected

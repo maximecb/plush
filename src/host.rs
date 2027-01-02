@@ -819,7 +819,7 @@ fn fs_read_file(actor: &mut Actor, file_path: Value) -> HostResult
     }
 
     let bytes: Vec<u8> = match std::fs::read(file_path) {
-        Err(_) => return Value::NIL.into(),
+        Err(e) => error!("failed to read file '{}': {}", file_path, e),
         Ok(bytes) => bytes
     };
 
@@ -843,7 +843,7 @@ fn fs_read_file_utf8(actor: &mut Actor, file_path: Value) -> HostResult
     }
 
     let s: String = match std::fs::read_to_string(file_path) {
-        Err(_) => return Value::NIL.into(),
+        Err(e) => error!("failed to read UTF-8 file '{}': {}", file_path, e),
         Ok(s) => s
     };
 
@@ -867,8 +867,8 @@ fn fs_write_file(_actor: &mut Actor, file_path: Value, bytes: Value) -> HostResu
     }
 
     match std::fs::write(file_path, &bytes) {
-        Err(_) => Value::FALSE.into(),
-        Ok(_) => Value::TRUE.into()
+        Err(e) => error!("failed to write file '{}': {}", file_path, e),
+        Ok(()) => Value::NIL.into()
     }
 }
 
@@ -883,8 +883,8 @@ fn fs_make_dir(_actor: &mut Actor, dir_path: Value) -> HostResult
     }
 
     match std::fs::create_dir_all(dir_path) {
-        Err(_) => Value::FALSE.into(),
-        Ok(_) => Value::TRUE.into()
+        Err(e) => error!("failed to create directory '{}': {}", dir_path, e),
+        Ok(()) => Value::NIL.into()
     }
 }
 
@@ -899,7 +899,7 @@ fn fs_list_dir(actor: &mut Actor, dir_path: Value) -> HostResult
     }
 
     let entries = match std::fs::read_dir(dir_path) {
-        Err(_) => return Value::NIL.into(),
+        Err(e) => error!("failed to list directory '{}': {}", dir_path, e),
         Ok(entries) => entries
     };
 
