@@ -433,26 +433,44 @@ impl StmtBox
             }
 
             Stmt::Block(stmts) => {
-                // Closures are created before the block runs, so that they
-                // can capture each other
+                // Closures and nested functions are initialized before the
+                // block runs, so that they can capture each other
                 if !fun.is_unit {
-                    // For each closure declaration
                     for stmt in stmts {
                         if let Stmt::Let { init_expr, decl, .. } = stmt.stmt.as_ref() {
                             if let Expr::Fun { fun_id, captured } = init_expr.expr.as_ref() {
                                 let top = regs.top();
                                 let decl = decl.as_ref().unwrap();
 
-                                // Create the closure. The slots are filled
-                                // in by the Let below
-                                let clos = write_target(decl, fun, regs);
-                                cg.push_insn(Insn::clos_new(
-                                    clos,
-                                    usize::from(*fun_id) as u32,
-                                    captured.len().try_into().unwrap(),
-                                ));
-                                // Initialize the local variable for this closure
-                                gen_var_write(decl, fun, regs, cg, clos);
+                                // An escaping mutable local holds a cell, so
+                                // allocate the cell before anything captures it
+                                if fun.escaping.contains(decl) {
+                                    let cell = decl_reg(decl, fun);
+                                    let val = regs.alloc();
+                                    if captured.is_empty() {
+                                        gen_value(cg, val, Value::fun(*fun_id));
+                                    } else {
+                                        cg.push_insn(Insn::clos_new(
+                                            val,
+                                            usize::from(*fun_id) as u32,
+                                            captured.len().try_into().unwrap(),
+                                        ));
+                                    }
+                                    cg.push_insn(Insn::cell_new(cell));
+                                    cg.push_insn(Insn::cell_set(cell, val));
+                                } else {
+                                    let dst = write_target(decl, fun, regs);
+                                    if captured.is_empty() {
+                                        gen_value(cg, dst, Value::fun(*fun_id));
+                                    } else {
+                                        cg.push_insn(Insn::clos_new(
+                                            dst,
+                                            usize::from(*fun_id) as u32,
+                                            captured.len().try_into().unwrap(),
+                                        ));
+                                    }
+                                    gen_var_write(decl, fun, regs, cg, dst);
+                                }
 
                                 regs.free_to(top);
                             }
@@ -553,12 +571,13 @@ impl StmtBox
                 let top = regs.top();
 
                 match init_expr.expr.as_ref() {
-                    Expr::Fun { fun_id: _, captured } => {
-                        // Read the closure decl. The closure itself was
-                        // created before the block, so this only fills in
-                        // what it captures
-                        let clos = gen_var_read(decl, fun, regs, cg, None);
-                        gen_captures(captured, clos, fun, regs, cg);
+                    Expr::Fun { fun_id: _, captured } if !fun.is_unit => {
+                        // The value or closure was already created before
+                        // the block; only fill in its captures if any
+                        if !captured.is_empty() {
+                            let clos = gen_var_read(decl, fun, regs, cg, None);
+                            gen_captures(captured, clos, fun, regs, cg);
+                        }
                     }
 
                     _ => {

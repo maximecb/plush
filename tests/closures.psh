@@ -18,3 +18,315 @@ fun f()
 }
 
 f();
+
+// Non-capturing local lambdas and nested functions
+fun test_non_capturing()
+{
+    let double = |x| x * 2;
+    fun triple(x) { return x * 3; }
+    assert(double(5) == 10);
+    assert(triple(5) == 15);
+}
+
+test_non_capturing();
+
+// Mutually recursive nested functions
+fun test_mutual(n)
+{
+    fun even(k) { return k == 0 ? true : odd(k - 1); }
+    fun odd(k) { return k == 0 ? false : even(k - 1); }
+    return even(n);
+}
+
+assert(test_mutual(6) == true);
+assert(test_mutual(7) == false);
+
+// Escaping mutable local holding a function (with and without captures)
+fun test_escaping_mut_fn(base)
+{
+    let var h = || 1;
+    let call_h = || h();
+    assert(call_h() == 1);
+    h = || 2;
+    assert(call_h() == 2);
+
+    let var k = || base + 1;
+    let call_k = || k();
+    assert(call_k() == base + 1);
+    k = || base + 10;
+    assert(call_k() == base + 10);
+}
+
+test_escaping_mut_fn(5);
+
+// Top-level mutable function variable
+let var top_fn = |x| x + 1;
+assert(top_fn(4) == 5);
+top_fn = |x| x * 3;
+assert(top_fn(4) == 12);
+
+// Per-iteration captures in loops:
+// - fresh immutable/mutable locals inside the loop get distinct captures/cells
+// - capturing the loop counter itself shares one cell across all iterations
+fun test_loop_captures()
+{
+    let imm_fns = [];
+    let mut_fns = [];
+    let shared_fns = [];
+
+    for (let var i = 0; i < 5; ++i)
+    {
+        let k = i;
+        let var m = i * 10;
+        imm_fns.push(|| k);
+        mut_fns.push(|| { ++m; return m; });
+        shared_fns.push(|| i);
+    }
+
+    $gc_collect();
+
+    for (let var i = 0; i < 5; ++i)
+    {
+        assert(imm_fns[i]() == i);
+        assert(mut_fns[i]() == i * 10 + 1);
+        assert(mut_fns[i]() == i * 10 + 2);
+        assert(shared_fns[i]() == 5);
+    }
+}
+
+test_loop_captures();
+
+// Self-recursive nested functions (cyclic closure reference) with GC
+fun make_fact(bonus)
+{
+    fun fact(n) { return n <= 1 ? 1 : n * fact(n - 1); }
+    fun fact_plus(n) { return n <= 1 ? 1 + bonus : n * fact_plus(n - 1); }
+    return [fact, fact_plus];
+}
+
+let facts = make_fact(1);
+$gc_collect();
+assert(facts[0](5) == 120);
+assert(facts[1](4) == 48); // 4 * 3 * 2 * (1 + 1)
+
+// Mutually recursive closures sharing a mutable cell and outliving their creator
+fun make_parity(step)
+{
+    let var calls = 0;
+    fun even(n) { ++calls; return n == 0 ? true : odd(n - step); }
+    fun odd(n) { ++calls; return n == 0 ? false : even(n - step); }
+    fun get_calls() { return calls; }
+    return [even, odd, get_calls];
+}
+
+let parity = make_parity(1);
+$gc_collect();
+assert(parity[0](6) == true);
+assert(parity[2]() == 7);
+assert(parity[1](3) == true);
+assert(parity[2]() == 11);
+
+// Forward reference to a non-capturing nested function and a mutable function local
+fun test_forward_refs()
+{
+    fun call_helper(x) { return helper(x); }
+    fun helper(x) { return x * 10; }
+    assert(call_helper(4) == 40);
+
+    fun call_later() { return later(); }
+    let var later = || 10;
+    assert(call_later() == 10);
+    later = || 20;
+    assert(call_later() == 20);
+}
+
+test_forward_refs();
+
+// Multiple closures sharing one mutable cell with compound assignments and multi-level mutation
+fun make_account(initial)
+{
+    let var bal = initial;
+    let deposit = |amt| { bal += amt; return bal; };
+    let withdraw = |amt| { bal -= amt; return bal; };
+    let make_multiplier = |factor| {
+        return || {
+            bal *= factor;
+            return bal;
+        };
+    };
+    let read = || bal;
+    return {
+        deposit: deposit,
+        withdraw: withdraw,
+        double_fn: make_multiplier(2),
+        read: read,
+    };
+}
+
+let acc = make_account(10);
+assert(acc['deposit'](5) == 15);
+assert(acc['withdraw'](3) == 12);
+assert(acc['double_fn']() == 24);
+$gc_collect();
+assert(acc['read']() == 24);
+
+// Closures inside class methods capturing self, args, and mutable locals
+class Accumulator
+{
+    init(self, start)
+    {
+        self.total = start;
+    }
+
+    make_adder(self, scale)
+    {
+        let var count = 0;
+        return |x| {
+            ++count;
+            self.total += x * scale;
+            return [self.total, count];
+        };
+    }
+}
+
+let a = Accumulator(100);
+let add2 = a.make_adder(2);
+$gc_collect();
+let r1 = add2(5);
+assert(r1[0] == 110 && r1[1] == 1);
+let r2 = add2(3);
+assert(r2[0] == 116 && r2[1] == 2);
+assert(a.total == 116);
+
+// Closures with try/catch: capturing catch variable and throwing through a closure
+fun test_try_catch_closures()
+{
+    let var get_err = nil;
+    try {
+        throw "boom";
+    } catch (e) {
+        get_err = || e + "!";
+    }
+    $gc_collect();
+    assert(get_err() == "boom!");
+
+    let msg = "from_closure";
+    let thrower = || { throw msg; };
+    let var caught = nil;
+    try {
+        thrower();
+    } catch (err) {
+        caught = err;
+    }
+    assert(caught == "from_closure");
+}
+
+test_try_catch_closures();
+
+// Shadowing in nested blocks and closure parameters
+fun test_shadowing()
+{
+    let var x = 1;
+    let get_outer = || x;
+    let var get_inner = nil;
+    {
+        let var x = 100;
+        get_inner = || { x += 1; return x; };
+    }
+    let param_shadow = |x| x + 5;
+
+    assert(get_outer() == 1);
+    assert(get_inner() == 101);
+    assert(get_outer() == 1);
+    x = 2;
+    assert(get_outer() == 2);
+    assert(get_inner() == 102);
+    assert(param_shadow(10) == 15);
+    assert(get_outer() == 2);
+}
+
+test_shadowing();
+
+// Polymorphic call site switching between top-level funs, non-capturing lambdas,
+// and closures with different capture counts
+fun top_add1(x) { return x + 1; }
+
+fun call_each(fns, x)
+{
+    let var total = 0;
+    for (let var i = 0; i < fns.len; ++i)
+    {
+        total += fns[i](x);
+    }
+    return total;
+}
+
+fun test_polymorphic_calls()
+{
+    let a = 10;
+    let var b = 20;
+    let fns = [
+        top_add1,
+        |x| x + 2,
+        |x| x + a,
+        |x| { b += 1; return x + a + b; },
+        top_add1,
+        |x| x * 2,
+    ];
+    // x = 5: 6 + 7 + 15 + (5+10+21=36) + 6 + 10 = 80
+    assert(call_each(fns, 5) == 80);
+    // Second run with b = 21: 6 + 7 + 15 + (5+10+22=37) + 6 + 10 = 81
+    assert(call_each(fns, 5) == 81);
+}
+
+test_polymorphic_calls();
+
+// Multi-level mutation of a captured mutable function variable
+fun test_multilevel_mut_fn()
+{
+    let var f = |x| x + 1;
+    let make_caller = || {
+        return |x| f(x);
+    };
+    let make_setter = || {
+        return |new_f| { f = new_f; };
+    };
+    let caller = make_caller();
+    let setter = make_setter();
+    assert(caller(5) == 6);
+    setter(|x| x * 10);
+    $gc_collect();
+    assert(caller(5) == 50);
+    let offset = 7;
+    setter(|x| x + offset);
+    $gc_collect();
+    assert(caller(5) == 12);
+}
+
+test_multilevel_mut_fn();
+
+// Closures capturing heap values survive GC and actor message round-trips
+fun test_actor_closure()
+{
+    let worker = $actor_spawn(|| {
+        let f = $actor_recv();
+        $gc_collect();
+        let r = [f(1), f(2)];
+        $actor_send($actor_parent(), r);
+    });
+
+    let tag = "hi:";
+    let var n = 10;
+    let clos = |x| {
+        n += x;
+        return tag + n.to_s();
+    };
+    $actor_send(worker, clos);
+    let res = $actor_recv();
+    $actor_join(worker);
+    assert(res[0] == "hi:11" && res[1] == "hi:13");
+    // Sender's own closure cell is untouched
+    assert(clos(1) == "hi:11");
+}
+
+test_actor_closure();
